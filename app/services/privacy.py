@@ -5,7 +5,7 @@ import os
 import re
 import secrets
 
-from config.settings import DATA_DIR
+from config.settings import RUNTIME_DATA_DIR as DATA_DIR
 
 RRN_RE = re.compile(r"(?<!\d)(\d{6})[-\s]?([0-9])\d{6}(?!\d)")
 # 자릿수가 틀린 주민등록번호(형식 오류 셀)도 화면에 그대로 나오지 않도록: 6자리-4~8자리, 또는 붙여 쓴 11~14자리

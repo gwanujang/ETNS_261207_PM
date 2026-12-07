@@ -7,7 +7,7 @@ from pathlib import Path
 from flask import Flask, abort, g, request, session
 
 from app import db as dbm
-from config.settings import DATA_DIR, DB_PATH, DISCLAIMER, MAX_UPLOAD_BYTES, STAGE_LABEL
+from config.settings import RUNTIME_DATA_DIR as DATA_DIR, DB_PATH, DISCLAIMER, MAX_UPLOAD_BYTES, STAGE_LABEL
 
 
 def _secret_key() -> str:
@@ -56,7 +56,7 @@ def create_app(test_config: dict = None) -> Flask:
         return {"DISCLAIMER": DISCLAIMER, "csrf_token": csrf_token, "STAGE_LABEL": STAGE_LABEL, "current_user": user,
                 "unread_count": notify.unread_count(conn, user) if user else 0, "REASON_LABEL": REASON_LABEL,
                 "fmt_value": fmt_value, "app_settings": settings_service.get_all(conn),
-                "today": settings_service.today(conn).isoformat()}
+                "today": settings_service.today(conn).isoformat(), "is_demo_site": bool(os.environ.get("VERCEL"))}
 
     @app.template_filter("won")
     def _won(v):

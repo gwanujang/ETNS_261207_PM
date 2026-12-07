@@ -1,0 +1,13 @@
+.venv
+.pytest_cache
+**/__pycache__
+storage
+data/app.db*
+data/.secret_key
+data/.pii_hmac_key
+deploy/.pii_hmac_key
+legacy_v1
+tests
+.claude
+PRD.md
+PRD_v2.0.md
