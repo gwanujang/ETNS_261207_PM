@@ -1,0 +1,44 @@
+{% extends "base.html" %}{% import "_m.html" as m with context %}
+{% block title %}기준 DB{% endblock %}
+{% block content %}
+<div class="row"><h1>기준 DB</h1><span class="spacer"></span>
+  <form class="row" method="get"><select name="tax_year" onchange="this.form.submit()">{% for y in years %}<option {{ 'selected' if y == year }}>{{ y }}</option>{% endfor %}</select>
+  <label><input type="checkbox" name="sample" value="1" {{ 'checked' if sample_only }} onchange="this.form.submit()"> 샘플값만</label></form>
+  <a class="btn" href="{{ url_for('rules.versions_page', tax_year=year) }}">버전 이력·롤백</a>
+  {% if current_user.role == 'admin' %}<a class="btn" href="{{ url_for('rules.regression_page') }}">회귀 케이스</a>{% endif %}
+</div>
+{% if sample_params %}<div class="flash error">{{ year }} 귀속 활성 기준에 <b>샘플값(검증 필요)</b> 파라미터가 {{ sample_params }}개 있습니다.
+  이 값을 쓰는 오류는 작업 화면에서 '참고용(기준값 검증 전)'으로 표시되고 자동 수정되지 않습니다.
+  {% if not sample_only %}<a href="{{ url_for('rules.index', tax_year=year, sample=1) }}">샘플값만 보기 →</a>{% endif %}</div>{% endif %}
+<p class="muted small">활성 기준 세트: <b>{{ version.label if version else '-' }}</b> ({{ version.activated_at if version else '' }}) · 검수 로직은 코드, 수치는 이 표의 파라미터에서만 읽습니다.
+  <span class="badge sample">샘플값(검증 필요)</span> 표시는 실제 세법 수치가 아닙니다. 관리자가 공식 출처를 입력해 검증해야 합니다.</p>
+
+<form method="post" action="{{ url_for('rules.verify') }}">{{ m.csrf() }}<input type="hidden" name="tax_year" value="{{ year }}">
+<table>
+<tr><th>룰</th><th>분류</th><th>룰 버전</th><th>파라미터</th><th>값</th><th>근거</th><th>상태</th>{% if current_user.role == 'admin' %}<th>검증</th>{% endif %}</tr>
+{% for r in rules %}
+  {% set ps = by_rule.get(r.rule_id, []) %}
+  {% set ps = ps|selectattr('is_sample')|list if sample_only else ps %}
+  {% if not sample_only or ps %}
+  {% for p in (ps or [none]) %}
+  <tr>
+    {% if loop.first %}<td rowspan="{{ loop.length }}"><a href="{{ url_for('rules.detail', rule_id=r.rule_id) }}"><b>{{ r.rule_id }}</b></a> {{ r.name }}
+      <div class="small muted">{{ r.description }}</div>
+      {% if r.is_eligibility %}<span class="badge warn">공제 요건 판단</span>{% endif %}{% if r.auto_fixable %}<span class="badge info">자동 수정 가능</span>{% endif %}</td>
+    <td rowspan="{{ loop.length }}">{{ r.category }}</td><td rowspan="{{ loop.length }}">v{{ rv.get(r.rule_id, 1) }}</td>{% endif %}
+    {% if p %}
+      <td class="mono">{{ p.param_key }}</td><td>{{ m.val(p.value_obj) }} <span class="muted small">{{ p.unit or '' }}</span></td>
+      <td class="small">{{ p.source_ref or '' }}{% if not p.source_ref %}<span class="badge err">근거 없음</span>{% endif %}{% if p.source_url %}<br><a href="{{ p.source_url }}" target="_blank" rel="noopener">출처</a>{% endif %}</td>
+      <td>{% if p.is_sample %}<span class="badge sample">샘플값(검증 필요)</span>{% else %}<span class="badge ok">검증</span> <span class="small muted">{{ p.verified_by or '' }}</span>{% endif %}</td>
+      {% if current_user.role == 'admin' %}<td>{% if p.is_sample %}<input type="checkbox" name="param" value="{{ p.rule_id }}|{{ p.param_key }}">{% endif %}</td>{% endif %}
+    {% else %}
+      <td colspan="3" class="small muted">파라미터 없음(산식·형식 룰) · 근거: {{ r.source_ref }}</td><td></td>{% if current_user.role == 'admin' %}<td></td>{% endif %}
+    {% endif %}
+  </tr>
+  {% endfor %}
+  {% endif %}
+{% endfor %}
+</table>
+{% if current_user.role == 'admin' %}<p><button class="btn">선택한 샘플값 검증 변경안 만들기</button> <span class="muted small">공식 출처 입력 → 승인 → 회귀 테스트 → 새 버전</span></p>{% endif %}
+</form>
+{% endblock %}

@@ -1,0 +1,25 @@
+{% extends "base.html" %}{% import "_m.html" as m with context %}
+{% block title %}알림 센터{% endblock %}
+{% block content %}
+<div class="row"><h1>알림 센터</h1><span class="spacer"></span>
+  <form class="inline" method="post" action="{{ url_for('main.notifications_read') }}">{{ m.csrf() }}<button class="btn small">모두 읽음</button></form></div>
+<p class="muted small">개정 항목 알림은 <b>새로 감지되거나 단계가 바뀐 경우에만</b> 생성됩니다. 같은 단계는 한 번만 알립니다.</p>
+<form class="row" method="get" style="margin-bottom:10px">
+  <select name="kind"><option value="">전체 유형</option>
+    {% for k, l in [('stage_change','단계 전환'),('proposal','변경안'),('rule_applied','기준 반영'),('regression_failed','회귀 실패'),('reinspect_diff','재검수 결과 변경'),('auto_applied','자동 반영')] %}
+    <option value="{{ k }}" {{ 'selected' if kind == k }}>{{ l }}</option>{% endfor %}</select>
+  <label><input type="checkbox" name="unread" value="1" {{ 'checked' if unread }}> 안 읽은 것만</label>
+  <button class="btn small">조회</button>
+</form>
+<table>
+<tr><th>시각</th><th>유형</th><th>내용</th><th></th></tr>
+{% for n in items %}
+<tr style="{{ '' if n.read_at else 'font-weight:600' }}">
+  <td class="small">{{ n.created_at }}</td>
+  <td>{% if n.to_stage %}{{ m.stage(n.to_stage) }}{% else %}<span class="badge">{{ n.kind }}</span>{% endif %}</td>
+  <td>{% if n.link %}<a href="{{ n.link }}">{{ n.title }}</a>{% else %}{{ n.title }}{% endif %}<div class="small muted" style="font-weight:400">{{ n.body }}</div></td>
+  <td>{% if not n.read_at %}<form class="inline" method="post" action="{{ url_for('main.notifications_read') }}">{{ m.csrf() }}<input type="hidden" name="id" value="{{ n.id }}"><input type="hidden" name="next" value="{{ request.full_path }}"><button class="btn small">읽음</button></form>{% endif %}</td>
+</tr>
+{% else %}<tr><td colspan="4" class="empty">알림이 없습니다.</td></tr>{% endfor %}
+</table>
+{% endblock %}

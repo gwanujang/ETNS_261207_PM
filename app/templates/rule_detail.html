@@ -1,0 +1,24 @@
+{% extends "base.html" %}{% import "_m.html" as m with context %}
+{% block title %}{{ r.rule_id }}{% endblock %}
+{% block content %}
+<p><a href="{{ url_for('rules.index') }}">← 기준 DB</a></p>
+<h1>{{ r.rule_id }} {{ r.name }}</h1>
+<div class="panel"><div class="kv">
+  <div>설명</div><div>{{ r.description }}</div>
+  <div>분류</div><div>{{ r.category }}</div>
+  <div>룰 근거</div><div>{{ r.source_ref }} ({{ r.source_doc }})</div>
+  <div>기본 신뢰도</div><div>{{ r.base_confidence }}</div>
+  <div>공제 요건 판단</div><div>{{ '예(자동 수정 제외)' if r.is_eligibility else '아니오' }}</div>
+  <div>자동 수정</div><div>{{ '가능(안전 조건 충족 시)' if r.auto_fixable else '불가' }}</div>
+</div></div>
+<h2>파라미터 버전 이력</h2>
+<table><tr><th>기준 세트</th><th>상태</th><th>룰 버전</th><th>파라미터</th><th>값</th><th>근거</th><th>검증</th><th>변경 시각</th></tr>
+{% for h in hist %}<tr><td><a href="{{ url_for('rules.versions_page', tax_year=h.tax_year) }}">{{ h.label }}</a></td><td>{{ m.vstatus(h.vstatus) }}</td><td>v{{ h.rule_version }}</td>
+<td class="mono">{{ h.param_key }}</td><td>{{ m.val(h.value_obj) }}</td><td class="small">{{ h.source_ref }}</td>
+<td>{% if h.is_sample %}<span class="badge sample">샘플</span>{% else %}<span class="badge ok">검증</span>{% endif %}</td><td class="small">{{ h.changed_at or h.activated_at or '' }}</td></tr>
+{% else %}<tr><td colspan="8" class="empty">파라미터 없음(산식·형식 룰)</td></tr>{% endfor %}</table>
+<h2>회귀 케이스</h2>
+<table><tr><th>케이스</th><th>귀속연도</th><th>기대 결과</th><th>갱신</th></tr>
+{% for c in cases %}<tr><td><b>{{ c.case_key }}</b> {{ c.name }}</td><td>{{ c.tax_year }}</td><td class="mono small">{{ c.expected }}</td><td class="small">{{ c.updated_at }}</td></tr>
+{% else %}<tr><td colspan="4" class="empty">없음</td></tr>{% endfor %}</table>
+{% endblock %}

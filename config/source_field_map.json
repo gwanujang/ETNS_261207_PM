@@ -1,0 +1,16 @@
+{
+  "_comment": "원천 응답 필드 → 내부 필드 매핑(확인 필요: 공식 가이드 기준으로 수정). list_path는 응답에서 목록을 꺼내는 경로({service_id}는 치환).",
+  "moleg": {
+    "list_path": ["OldAndNewLawSearch", "oldAndNew"],
+    "source_key": ["신구법ID", "법령ID"],
+    "fields": {"law_name": "신구법명", "promulgation_date": "공포일자", "promulgation_no": "공포번호",
+               "effective_date": "시행일자", "revision_type": "제개정구분명"}
+  },
+  "assembly": {
+    "list_path": ["{service_id}", 1, "row"],
+    "source_key": ["BILL_NO"],
+    "fields": {"bill_no": "BILL_NO", "title": "BILL_NAME", "proposed_date": "PROPOSE_DT",
+               "committee_passed_date": "CMT_PROC_DT", "plenary_passed_date": "PROC_DT",
+               "status": "PROC_RESULT"}
+  }
+}

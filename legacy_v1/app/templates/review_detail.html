@@ -1,0 +1,98 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m with context %}
+{% block content %}
+<p><a href="{{ url_for('reviews.index') }}">← 문서 검수</a></p>
+<h1>검수 리포트 <span class="muted small">#{{ run.id }} · {{ run.original_filename }} · {{ run.tax_year }}년 귀속</span></h1>
+
+{% if run.status != 'done' %}
+  <div class="card"><b style="color:var(--bad)">검수 실패</b> — {{ run.status_message }}</div>
+{% else %}
+<div class="grid">
+  <div class="card"><div class="muted">오류</div><div class="stat">{{ run.error_count }}건</div>
+    <div class="small">영향 금액 합계 {{ run.total_impact|won }}원</div></div>
+  <div class="card"><div class="muted">유형별</div><div class="small" style="line-height:1.8">
+    {% for t, n in summary.by_type.items() %}{{ TYPE_LABEL[t] }} <b>{{ n }}</b><br>{% endfor %}</div></div>
+  <div class="card"><div class="muted">신뢰도 / 상태</div><div class="small" style="line-height:1.8">
+    높음 <b>{{ summary.by_conf.high }}</b> · 중간 <b>{{ summary.by_conf.medium }}</b> · 낮음 <b>{{ summary.by_conf.low }}</b><br>
+    대기 <b>{{ summary.by_status.pending }}</b> · 수정됨 <b>{{ summary.by_status.fixed }}</b> · 건너뜀 <b>{{ summary.by_status.skipped }}</b></div></div>
+  <div class="card"><div class="muted">파일</div>
+    <div class="small" style="line-height:1.9">
+      현재: {{ ('수정본 v%d' % run.revision_no) if run.current_revised_path else '원본(수정 없음)' }}<br>
+      {% if run.current_revised_path %}<a class="btn btn-sm" href="{{ url_for('reviews.download', run_id=run.id, kind='revised') }}">수정본 다운로드</a>{% endif %}
+      <a class="btn btn-sm" href="{{ url_for('reviews.download', run_id=run.id, kind='report') }}">리포트 엑셀</a><br>
+      <span class="muted">결과 해시 {{ run.result_hash[:12] }}…</span></div></div>
+</div>
+
+<div class="toolbar">
+  <form class="inline" method="get">
+    <select name="type"><option value="">전체 유형</option>{% for t in ['CALC','RULE','INPUT','ANOMALY'] %}<option value="{{ t }}" {{ 'selected' if filters.type == t }}>{{ TYPE_LABEL[t] }}</option>{% endfor %}</select>
+    <select name="conf"><option value="">전체 신뢰도</option>{% for c in ['high','medium','low'] %}<option value="{{ c }}" {{ 'selected' if filters.conf == c }}>{{ CONF_LABEL[c] }}</option>{% endfor %}</select>
+    <select name="status"><option value="">전체 상태</option>{% for s in ['pending','fixed','skipped'] %}<option value="{{ s }}" {{ 'selected' if filters.status == s }}>{{ STATUS_LABEL[s] }}</option>{% endfor %}</select>
+    <button class="btn btn-sm">필터</button>
+  </form>
+  <form class="inline" method="post" action="{{ url_for('reviews.fix', run_id=run.id) }}">{{ m.csrf() }}<input type="hidden" name="mode" value="high">
+    <button class="btn btn-sm" onclick="return confirm('신뢰도 높음 + 제안 값이 있는 대기 항목을 모두 수정할까요?')">신뢰도 높음만 일괄 수정</button></form>
+  {% if app_settings.fix_mode == 'auto' %}
+  <form class="inline" method="post" action="{{ url_for('reviews.auto', run_id=run.id) }}">{{ m.csrf() }}<button class="btn btn-sm">자동 수정 다시 적용</button></form>
+  {% endif %}
+</div>
+
+<form id="bulk" method="post" action="{{ url_for('reviews.fix', run_id=run.id) }}">{{ m.csrf() }}<input type="hidden" name="mode" value="selected"></form>
+<form id="bulkskip" method="post" action="{{ url_for('reviews.skip', run_id=run.id) }}">{{ m.csrf() }}</form>
+<div class="toolbar">
+  <label class="small"><input type="checkbox" onclick="document.querySelectorAll('.pick').forEach(c=>c.checked=this.checked)"> 전체 선택</label>
+  <button class="btn btn-sm btn-pri" onclick="return submitPicked('bulk')">선택 항목 일괄 수정</button>
+  <button class="btn btn-sm" onclick="return submitPicked('bulkskip')">선택 항목 건너뛰기</button>
+</div>
+
+{% for f in findings %}
+<div class="card finding c-{{ f.confidence }}">
+  <div class="toolbar" style="margin-bottom:0">
+    {% if f.status == 'pending' %}<input type="checkbox" class="pick" value="{{ f.id }}">{% endif %}
+    <b>#{{ f.seq }}</b> <span class="badge">{{ f.sheet }}!{{ f.cell }}</span>
+    <span class="badge b-pri">{{ TYPE_LABEL[f.check_type] }}</span> <span class="badge">{{ f.error_code }}</span>
+    {{ m.conf_badge(f.confidence) }} {{ m.status_badge(f.status) }}
+    {% if f.rule_id %}<span class="badge">근거 {{ f.rule_id }} v{{ f.rule_version }}</span>{% endif %}
+  </div>
+  <div class="q">{{ f.question|mask }}</div>
+  {% if f.explanation and f.explanation != f.question %}<div class="small muted">{{ f.explanation|mask }}</div>{% endif %}
+  <div class="small">현재 값 <b>{{ (f.current_value or '(빈 값)')|mask }}</b>
+    {% if f.suggested_value is not none %} → 제안 값 <b>{{ f.suggested_value|mask }}</b>{% endif %}
+    {% if f.impact_amount is not none %} · 영향 금액 {{ f.impact_amount|won }}원{% endif %}
+    {% if f.source_url %} · 출처 <a href="{{ f.source_url }}" target="_blank" rel="noopener">{{ f.source_ref or f.source_url }}</a>{% endif %}</div>
+  {% if f.requires_confirm and f.status == 'pending' %}<div class="small" style="color:var(--warn)">확인 필요: {{ f.reasons|join(', ') }}</div>{% endif %}
+  <div style="margin-top:8px">
+    {% if f.status == 'pending' %}
+      {% if f.suggested_value is not none %}
+      <form class="inline" method="post" action="{{ url_for('reviews.fix', run_id=run.id) }}">{{ m.csrf() }}<input type="hidden" name="mode" value="one"><input type="hidden" name="finding_id" value="{{ f.id }}"><button class="btn btn-pri btn-sm">수정</button></form>
+      {% endif %}
+      <form class="inline" method="post" action="{{ url_for('reviews.skip', run_id=run.id) }}">{{ m.csrf() }}<input type="hidden" name="finding_id" value="{{ f.id }}"><button class="btn btn-sm">건너뛰기</button></form>
+    {% elif f.status == 'skipped' %}
+      <form class="inline" method="post" action="{{ url_for('reviews.reopen', run_id=run.id, fid=f.id) }}">{{ m.csrf() }}<button class="btn btn-sm">대기로 되돌리기</button></form>
+    {% elif f.status == 'fixed' %}<span class="small muted">{{ f.decided_by }} · {{ f.decided_at }}</span>{% endif %}
+    <a class="btn btn-sm" href="{{ url_for('reviews.basis', run_id=run.id, fid=f.id) }}">근거 보기</a>
+  </div>
+</div>
+{% else %}<div class="card muted">조건에 맞는 오류가 없습니다.</div>{% endfor %}
+
+<h2>변경 이력 <span class="muted small">(수정본의 '변경 이력' 시트와 동일 · 항목별 되돌리기)</span></h2>
+<table>
+  <tr><th>#</th><th>위치</th><th>이전 값</th><th>수정 값</th><th>근거 룰</th><th>승인자</th><th>시각</th><th>방식</th><th>파일</th><th></th></tr>
+  {% for h in history %}
+  <tr><td>{{ h.id }}</td><td>{{ h.sheet }}!{{ h.cell }}</td><td>{{ h.old_value|mask }}</td><td>{{ h.new_value|mask }}</td>
+      <td>{{ h.rule_id }} v{{ h.rule_version }}</td><td>{{ h.approver }}</td><td class="small">{{ h.applied_at }}</td>
+      <td>{{ {'manual':'수동 승인','bulk':'일괄 승인','auto':'자동 수정'}[h.method] }}</td><td class="small">{{ h.revised_file.split('/')[-1] }}</td>
+      <td>{% if h.reverted %}<span class="badge">되돌림 {{ h.reverted_at }}</span>{% else %}
+        <form class="inline" method="post" action="{{ url_for('reviews.revert', run_id=run.id, hid=h.id) }}">{{ m.csrf() }}<button class="btn btn-sm btn-bad" onclick="return confirm('이 항목을 이전 값으로 되돌릴까요? 새 버전 파일이 만들어집니다.')">되돌리기</button></form>{% endif %}</td></tr>
+  {% else %}<tr><td colspan="10" class="muted">아직 수정한 항목이 없습니다.</td></tr>{% endfor %}
+</table>
+<script>
+function submitPicked(formId){
+  const f=document.getElementById(formId); const ids=[...document.querySelectorAll('.pick:checked')].map(c=>c.value);
+  if(!ids.length){alert('항목을 선택하세요.');return false;}
+  ids.forEach(v=>{const i=document.createElement('input');i.type='hidden';i.name='finding_ids';i.value=v;f.appendChild(i);});
+  f.submit(); return false;
+}
+</script>
+{% endif %}
+{% endblock %}

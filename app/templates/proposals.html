@@ -1,0 +1,17 @@
+{% extends "base.html" %}{% import "_m.html" as m with context %}
+{% block title %}룰 변경안{% endblock %}
+{% block content %}
+<h1>룰 변경안</h1>
+<p class="muted small">확정된 개정 항목마다 영향 룰의 변경안이 만들어집니다. 관리자 승인 → 회귀 테스트 통과 시에만 기준 DB 새 버전으로 반영됩니다.</p>
+<form class="row" method="get" style="margin-bottom:10px"><select name="status"><option value="">전체</option>
+  {% for s, l in [('draft','검토 대기'),('blocked','차단'),('applied','반영됨'),('rejected','반려')] %}<option value="{{ s }}" {{ 'selected' if status == s }}>{{ l }}</option>{% endfor %}</select><button class="btn small">조회</button></form>
+<table>
+<tr><th>#</th><th>개정 항목</th><th>종류</th><th>귀속연도</th><th>초안</th><th>상태</th><th>생성</th><th>검토</th></tr>
+{% for p in items %}
+<tr><td><a href="{{ url_for('proposals.detail', pid=p.id) }}">#{{ p.id }}</a></td><td>{{ p.item_title or '-' }}</td>
+<td>{{ '샘플값 검증' if p.kind == 'verify' else '개정 반영' }}</td><td>{{ p.tax_year }}</td>
+<td>{% if p.drafter == 'llm' %}<span class="badge ai">AI 초안</span>{% elif p.drafter == 'structured' %}<span class="badge info">구조화 원천</span>{% else %}<span class="badge">템플릿</span>{% endif %}</td>
+<td>{{ m.pstatus(p.status) }}</td><td class="small">{{ p.created_at }}</td><td class="small">{{ p.reviewed_by or '' }} {{ p.reviewed_at or '' }}</td></tr>
+{% else %}<tr><td colspan="8" class="empty">변경안이 없습니다.</td></tr>{% endfor %}
+</table>
+{% endblock %}

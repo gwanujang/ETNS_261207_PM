@@ -1,0 +1,33 @@
+{
+  "_notice": "샘플 데이터 모드 전용 가상 공문·기사. 실제 발표가 아니며 수치도 샘플값이다.",
+  "items": [
+    {"source_name": "국가법령정보센터",
+     "title": "[샘플] 소득세법 시행령 일부개정 공포 - 의료비 세액공제 한도 조정",
+     "url": "https://www.law.go.kr/sample/notice-001",
+     "content": "소득세법 시행령 일부개정령이 공포되었다. 의료비 세액공제 한도를 조정한다. 공포일: 2026-11-20. 시행일: 2027-01-01. 적용 귀속연도: 2026년 귀속. (샘플 데이터)",
+     "published_at": "2026-11-20",
+     "proposed_changes": [{"rule_id": "R-008", "tax_year": 2026, "formula_patch": {"cap": 600000}}]},
+    {"source_name": "국세청",
+     "title": "[샘플] 연말정산 세액공제 합계 산식 안내 개정",
+     "url": "https://www.nts.go.kr/sample/guide-002",
+     "content": "연말정산 결과 서식의 세액공제 합계 산식 안내가 개정 고시되었다. 고시일: 2026-11-25. 시행일: 2026-12-01. 2026년 귀속분부터 적용한다. (샘플 데이터)",
+     "published_at": "2026-11-25",
+     "promulgation_date": "2026-11-25", "effective_date": "2026-12-01", "tax_year": 2026,
+     "proposed_changes": [{"rule_id": "R-014", "tax_year": 2026, "formula_patch": {"note": "합계 산식 안내 개정 반영(샘플)"}}]},
+    {"source_name": "재정경제부",
+     "title": "[샘플] 교육비 세액공제 확대 세법개정안 국회 본회의 의결",
+     "url": "https://www.mofe.go.kr/sample/press-003",
+     "content": "교육비 세액공제 확대를 담은 세법개정안이 국회 본회의에서 의결되었다. 공포 및 시행일은 추후 확정될 예정이다. (샘플 데이터)",
+     "published_at": "2026-12-03"},
+    {"source_name": "경제뉴스(보조)",
+     "title": "[샘플] 내년 신용카드 소득공제 한도 상향 추진 확정적",
+     "url": "https://news.example.com/sample/004",
+     "content": "정부가 신용카드 소득공제 한도 상향을 추진한다고 밝혔다. 시행 확정이라는 관측이 나온다. 시행일: 2027-01-01. 2027년 귀속. (샘플 데이터)",
+     "published_at": "2026-12-05"},
+    {"source_name": "경제뉴스(보조)",
+     "title": "[샘플] 부양가족 기본공제 제도 개편 논의",
+     "url": "https://news.example.com/sample/005",
+     "content": "부양가족 기본공제 요건 개편에 대한 논의가 시작됐다. (샘플 데이터)",
+     "published_at": "2026-12-06"}
+  ]
+}

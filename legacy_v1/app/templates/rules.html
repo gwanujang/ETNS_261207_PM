@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m with context %}
+{% block content %}
+<h1>기준 DB 관리</h1>
+<div class="card small">공제율·한도·요건 수치는 코드가 아니라 이 룰 테이블에서 관리합니다. 수정하면 <b>새 버전</b>이 생성되고 이전 버전은 이력에 남으며 언제든 롤백할 수 있습니다.
+  <b style="color:var(--warn)">시드 룰의 수치는 실제 세법 수치가 아닌 '샘플값(검증 필요)'</b>입니다. 법령·고시·국세청 안내로 확인한 뒤 수정하고 '검증 완료'로 저장하세요.</div>
+<form class="toolbar" method="get">
+  <select name="year"><option value="">전체 귀속연도</option>{% for y in years %}<option value="{{ y }}" {{ 'selected' if filters.year == y|string }}>{{ y }}</option>{% endfor %}</select>
+  <select name="status"><option value="">대표 상태 전체</option>{% for s, l in [('active','활성'),('pending_approval','승인 대기'),('superseded','이전 버전'),('draft','반려')] %}<option value="{{ s }}" {{ 'selected' if filters.status == s }}>{{ l }}</option>{% endfor %}</select>
+  <select name="sample"><option value="">샘플 여부 전체</option><option value="1" {{ 'selected' if filters.sample == '1' }}>샘플값만</option><option value="0" {{ 'selected' if filters.sample == '0' }}>검증됨만</option></select>
+  <button class="btn btn-sm">필터</button>
+</form>
+{% if pending %}
+<div class="card"><b>승인 대기 {{ pending|length }}건</b>
+  {% for r in pending %}<div class="small" style="margin-top:6px">{{ r.rule_id }} v{{ r.version }} · {{ r.item_name }} · {{ r.source_ref }}
+    <form class="inline" method="post" action="{{ url_for('rules.pending_action', row_id=r.id, action='approve') }}">{{ m.csrf() }}<button class="btn btn-pri btn-sm">승인</button></form>
+    <form class="inline" method="post" action="{{ url_for('rules.pending_action', row_id=r.id, action='reject') }}">{{ m.csrf() }}<button class="btn btn-sm btn-bad">반려</button></form></div>{% endfor %}
+</div>{% endif %}
+<table>
+  <tr><th>룰 ID</th><th>버전</th><th>항목명</th><th>산식 유형</th><th>귀속연도</th><th>시행일</th><th>근거 출처</th><th>상태</th><th>반영 방식</th><th>값</th><th>승인자/시각</th><th></th></tr>
+  {% for r in rows %}
+  <tr><td><a href="{{ url_for('rules.detail', rule_id=r.rule_id, year=r.tax_year) }}"><b>{{ r.rule_id }}</b></a></td><td>v{{ r.version }} <span class="muted small">({{ r.version_count }})</span></td>
+      <td>{{ r.item_name }}{% if r.needs_interpretation %} <span class="badge">해석 필요</span>{% endif %}</td><td class="small">{{ r.formula.type }}</td>
+      <td>{{ r.tax_year }}</td><td class="small">{{ r.effective_date or '-' }}</td>
+      <td class="small">{% if r.source_url %}<a href="{{ r.source_url }}" target="_blank" rel="noopener">{{ r.source_ref or r.source_url }}</a>{% else %}{{ r.source_ref or '-' }}{% endif %}</td>
+      <td>{{ {'active':'활성','superseded':'이전','pending_approval':'승인 대기','draft':'반려'}[r.status] }}</td>
+      <td class="small">{{ '자동' if r.apply_mode == 'auto' else '관리자 승인' }}</td><td>{{ m.sample_badge(r) }}</td>
+      <td class="small">{{ r.approver or '-' }}<br>{{ r.approved_at or '' }}</td>
+      <td><a class="btn btn-sm" href="{{ url_for('rules.versions', rule_id=r.rule_id) }}">이력</a></td></tr>
+  {% else %}<tr><td colspan="12" class="muted">룰이 없습니다.</td></tr>{% endfor %}
+</table>
+{% endblock %}

@@ -1,0 +1,53 @@
+{
+  "_comment": "연말정산 결과 엑셀 양식(1종). 시트명·헤더명은 1행 기준. 열 위치는 헤더명으로 찾는다.",
+  "sheets": {
+    "employees": {
+      "name": "직원정보",
+      "columns": {"client_code": "고객사코드", "emp_no": "사번", "name": "성명", "rrn": "주민등록번호",
+                  "hire_date": "입사일", "leave_date": "퇴사일", "tax_year": "귀속연도"},
+      "required": ["client_code", "emp_no", "rrn", "tax_year"],
+      "numeric": ["tax_year"],
+      "dates": ["hire_date", "leave_date"]
+    },
+    "dependents": {
+      "name": "부양가족",
+      "columns": {"emp_no": "사번", "relation": "관계코드", "name": "성명", "rrn": "주민등록번호",
+                  "disabled": "장애인여부", "cohabit": "동거여부", "income": "연간소득금액",
+                  "wage": "근로소득총급여", "basic": "기본공제여부", "senior": "경로우대",
+                  "woman": "부녀자", "single_parent": "한부모"},
+      "required": ["emp_no", "relation", "rrn", "basic"],
+      "numeric": ["income", "wage"],
+      "dates": []
+    },
+    "deductions": {
+      "name": "공제내역",
+      "columns": {"emp_no": "사번", "item": "항목코드", "target_rrn": "지출대상자주민등록번호",
+                  "spent": "지출액", "base": "공제대상금액", "rate": "공제율", "amount": "공제금액",
+                  "applied_cap": "적용기준값", "applied_year": "적용귀속연도"},
+      "required": ["emp_no", "item", "amount"],
+      "numeric": ["spent", "base", "rate", "amount", "applied_cap", "applied_year"],
+      "dates": []
+    },
+    "results": {
+      "name": "정산결과",
+      "columns": {"emp_no": "사번", "gross": "총급여", "earned_deduction": "근로소득공제",
+                  "personal_total": "인적공제합계", "income_ded_total": "소득공제합계",
+                  "tax_base": "과세표준", "calc_tax": "산출세액", "credit_total": "세액공제합계",
+                  "decided_tax": "결정세액", "prepaid_tax": "기납부세액", "settle_tax": "차감징수세액"},
+      "required": ["emp_no", "gross"],
+      "numeric": ["gross", "earned_deduction", "personal_total", "income_ded_total", "tax_base", "calc_tax",
+                  "credit_total", "decided_tax", "prepaid_tax", "settle_tax"],
+      "allow_negative": ["settle_tax"],
+      "dates": []
+    },
+    "prior": {
+      "name": "전년결과",
+      "columns": {"emp_no": "사번", "gross": "총급여", "decided_tax": "결정세액", "dependents": "부양가족수"},
+      "required": ["emp_no"],
+      "numeric": ["gross", "decided_tax", "dependents"],
+      "dates": []
+    }
+  },
+  "personal_columns": ["name", "rrn", "relation", "target_rrn"],
+  "changelog_sheet": "변경 이력"
+}

@@ -1,0 +1,7 @@
+{% macro csrf() %}<input type="hidden" name="_csrf" value="{{ csrf_token() }}">{% endmacro %}
+{% macro stage(s) %}<span class="badge st-{{ s }}">{{ STAGE_LABEL.get(s, s) }}</span>{% endmacro %}
+{% macro grade(g, score=None) %}<span class="badge gr-{{ g }}">{{ {'high':'높음','medium':'중간','low':'낮음'}[g] }}{% if score is not none %} {{ '%.2f'|format(score) }}{% endif %}</span>{% endmacro %}
+{% macro fstatus(s) %}{% set m = {'pending':('대기',''),'fixed':('수정됨','ok'),'auto_fixed':('자동 수정됨','ok'),'skipped':('건너뜀','warn'),'reverted':('되돌림','warn')} %}<span class="badge {{ m.get(s, (s,''))[1] }}">{{ m.get(s, (s,''))[0] }}</span>{% endmacro %}
+{% macro vstatus(s) %}{% set m = {'active':('활성','ok'),'superseded':('이전','') ,'testing':('테스트 중','info'),'blocked':('차단','err'),'draft':('초안','')} %}<span class="badge {{ m.get(s, (s,''))[1] }}">{{ m.get(s, (s,''))[0] }}</span>{% endmacro %}
+{% macro pstatus(s) %}{% set m = {'draft':('검토 대기','warn'),'testing':('테스트 중','info'),'blocked':('차단(회귀 실패)','err'),'applied':('반영됨','ok'),'rejected':('반려','')} %}<span class="badge {{ m.get(s, (s,''))[1] }}">{{ m.get(s, (s,''))[0] }}</span>{% endmacro %}
+{% macro val(v, key=None) %}{% if v is mapping or (v is iterable and v is not string) %}<span class="mono">{{ v|pretty }}</span>{% elif v is none %}<span class="muted">(없음)</span>{% else %}{{ fmt_value(v, key) }}{% endif %}{% endmacro %}

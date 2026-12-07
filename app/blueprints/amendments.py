@@ -1,0 +1,107 @@
+"""개정 항목 추적 보드."""
+from datetime import timedelta
+
+from flask import Blueprint, abort, flash, redirect, render_template, request, url_for
+
+from app.blueprints.auth import actor, admin_required
+from app.db import get_db, loads, one, rows
+from app.services import audit, settings_service, tracker
+from app.services.ruleset import proposals
+from config.settings import STAGES, load_config
+
+bp = Blueprint("amendments", __name__, url_prefix="/amendments")
+
+
+@bp.route("/")
+def board():
+    """v2.1: 추적 보드는 '기준 변경 소식' 한 페이지로 통합."""
+    return redirect(url_for("work.news"))
+
+
+@bp.route("/collect", methods=["POST"])
+def collect():
+    conn = get_db()
+    summary = tracker.collect(conn, actor())
+    conn.commit()
+    msg = f"수집 완료: 새 원천 이벤트 {summary['new_events']}건, 단계 변경 {len(summary['transitions'])}건"
+    if summary["errors"]:
+        msg += " · 오류: " + "; ".join(f"{k}: {v}" for k, v in summary["errors"].items())
+    flash(msg, "error" if summary["errors"] else "ok")
+    return redirect(url_for("work.news"))
+
+
+@bp.route("/clock", methods=["POST"])
+@admin_required
+def advance_clock():
+    """샘플 모드 시연용: 샘플 시계를 N일 앞당긴다."""
+    conn = get_db()
+    if not settings_service.get(conn, "sample_mode"):
+        abort(400, "샘플 모드에서만 사용할 수 있습니다.")
+    days = int(request.form.get("days", 7))
+    new = (settings_service.today(conn) + timedelta(days=days)).isoformat()
+    if request.form.get("reset"):
+        new = ""
+    settings_service.set_value(conn, "sample_clock", new, actor())
+    audit.log(conn, actor(), "SETTING_CHANGE", "setting", "sample_clock", {"after": new})
+    summary = tracker.collect(conn, actor())
+    conn.commit()
+    flash(f"샘플 시계: {new or '오늘'} · 단계 변경 {len(summary['transitions'])}건", "ok")
+    return redirect(url_for("work.news"))
+
+
+@bp.route("/<int:item_id>")
+def detail(item_id):
+    conn = get_db()
+    it = one(conn, "SELECT * FROM amendment_items WHERE id=?", (item_id,))
+    if not it:
+        abort(404)
+    history = rows(conn, "SELECT * FROM amendment_stage_history WHERE item_id=? ORDER BY id", (item_id,))
+    for h in history:
+        h["evidence_obj"] = loads(h["evidence"], {})
+    links = rows(conn, "SELECT * FROM amendment_rule_links WHERE item_id=? ORDER BY rule_id, param_key", (item_id,))
+    raws = rows(conn, "SELECT r.*, s.code FROM law_raw_events r JOIN law_sources s ON s.id=r.source_id WHERE r.item_id=? ORDER BY r.id", (item_id,))
+    props = rows(conn, "SELECT * FROM rule_change_proposals WHERE item_id=? ORDER BY id DESC", (item_id,))
+    param_keys = sorted({(r, k) for pairs in load_config("article_rule_map")["map"].values() for r, k in pairs})
+    return render_template("amendment_detail.html", it=it, history=history, links=links, raws=raws, props=props,
+                           old_new=loads(it["old_new"], []), articles=loads(it["articles"], []),
+                           history_only=tracker.is_history_only(it), param_keys=param_keys)
+
+
+@bp.route("/<int:item_id>/tax-year", methods=["POST"])
+@admin_required
+def confirm_tax_year(item_id):
+    conn = get_db()
+    try:
+        ty = int(request.form["tax_year"])
+    except (KeyError, ValueError):
+        abort(400, "귀속연도를 입력하세요.")
+    r = tracker.confirm_tax_year(conn, item_id, ty, actor())
+    conn.commit()
+    flash(f"적용 귀속연도 {ty} 확인" + (f" · 단계: {r[0]} → {r[1]}" if r else ""), "ok")
+    return redirect(url_for("amendments.detail", item_id=item_id))
+
+
+@bp.route("/<int:item_id>/link", methods=["POST"])
+@admin_required
+def add_link(item_id):
+    conn = get_db()
+    rid, key = request.form.get("param", "|").split("|", 1)
+    tracker.add_link(conn, item_id, rid, key, actor())
+    conn.commit()
+    return redirect(url_for("amendments.detail", item_id=item_id))
+
+
+@bp.route("/<int:item_id>/proposal", methods=["POST"])
+@admin_required
+def make_proposal(item_id):
+    conn = get_db()
+    try:
+        pid = proposals.create_for_item(conn, item_id, actor())
+    except proposals.ProposalError as e:
+        flash(str(e), "error")
+        return redirect(url_for("amendments.detail", item_id=item_id))
+    conn.commit()
+    if pid:
+        return redirect(url_for("proposals.detail", pid=pid))
+    flash("이미 변경안이 있습니다.", "error")
+    return redirect(url_for("amendments.detail", item_id=item_id))

@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}페이롤 자동화{% endblock %} · etners 페이롤 자동화</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+{% block head %}{% endblock %}
+</head>
+<body class="{% block body_class %}{% endblock %}">
+{% set ep = request.endpoint or '' %}
+{% if current_user %}
+<header class="top">
+  <a class="logo" href="{{ url_for('work.start') }}"><span class="word">etners</span><span class="sub">페이롤 자동화</span></a>
+  <nav>
+    <a href="{{ url_for('work.start') }}" class="{{ 'active' if ep in ('work.start', 'work.doc') }}">작업</a>
+    <a href="{{ url_for('work.my_documents') }}" class="{{ 'active' if ep == 'work.my_documents' }}">내 문서</a>
+    <a href="{{ url_for('work.news') }}" class="{{ 'active' if ep == 'work.news' or ep.startswith('amendments') }}">기준 변경 소식</a>
+    {% if current_user.role == 'admin' %}
+    {% set admin_eps = ('proposals', 'rules', 'main.settings', 'main.audit', 'replay') %}
+    <div class="menu {{ 'active' if ep.startswith(admin_eps) }}" tabindex="0">
+      <span class="menu-label">관리 ▾</span>
+      <div class="menu-pop">
+        <a href="{{ url_for('proposals.index') }}">변경안 승인</a>
+        <a href="{{ url_for('rules.index') }}">기준 DB</a>
+        <a href="{{ url_for('main.settings') }}">설정</a>
+        <a href="{{ url_for('main.audit_logs') }}">감사 로그</a>
+        {% if app_settings.presentation_mode %}<a href="{{ url_for('replay.page') }}">리플레이(발표 모드)</a>{% endif %}
+      </div>
+    </div>
+    {% endif %}
+  </nav>
+  <div class="user">
+    {% if app_settings.sample_mode %}<span class="badge sample" title="외부 API 대신 가상 샘플 데이터 사용">샘플 모드 · {{ today }}</span>{% endif %}
+    <a class="bell" href="{{ url_for('main.notifications') }}" title="알림 센터">🔔{% if unread_count %}<span class="cnt">{{ unread_count }}</span>{% endif %}</a>
+    <span>{{ current_user.display_name }} <span class="muted">({{ '관리자' if current_user.role == 'admin' else '담당자' }})</span></span>
+    <form class="inline" method="post" action="{{ url_for('auth.logout') }}"><input type="hidden" name="_csrf" value="{{ csrf_token() }}"><button>로그아웃 ⇥</button></form>
+  </div>
+</header>
+{% endif %}
+{% block above_main %}{% endblock %}
+<main>
+  {% with msgs = get_flashed_messages(with_categories=true) %}
+    {% for cat, m in msgs %}<div class="flash {{ cat }}">{{ m }}</div>{% endfor %}
+  {% endwith %}
+  {% block content %}{% endblock %}
+</main>
+<footer class="disclaimer">{{ DISCLAIMER }}</footer>
+{% block scripts %}{% endblock %}
+</body>
+</html>

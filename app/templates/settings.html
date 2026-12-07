@@ -1,0 +1,45 @@
+{% extends "base.html" %}{% import "_m.html" as m with context %}
+{% block title %}설정{% endblock %}
+{% block content %}
+<h1>설정</h1>
+<form method="post">{{ m.csrf() }}
+<div class="grid g2">
+  <div class="panel">
+    <h2 style="margin-top:0">개정 추적</h2>
+    <div class="kv">
+      <div>수집 시각(매일)</div><div><input type="text" name="collect_time" value="{{ s.collect_time }}" size="6"> <span class="muted small">HH:MM</span></div>
+      <div>추적 법령</div><div><textarea name="tracked_laws" rows="5">{{ s.tracked_laws|join('\n') }}</textarea></div>
+      <div>알림 받을 단계</div><div>{% for st in stages %}<label><input type="checkbox" name="notify_stages" value="{{ st }}" {{ 'checked' if st in s.notify_stages }}> {{ STAGE_LABEL[st] }}</label> {% endfor %}</div>
+      <div>발표 모드</div><div><label><input type="checkbox" name="presentation_mode" value="1" {{ 'checked' if s.presentation_mode }}> 켜면 관리 메뉴에 리플레이(과거 시점 재생)가 나타납니다</label></div>
+      <div>샘플 모드</div><div><label><input type="checkbox" name="sample_mode" value="1" {{ 'checked' if s.sample_mode }}> 외부 API 대신 가상 샘플 이벤트 사용</label></div>
+      <div>샘플 시계</div><div><input type="date" name="sample_clock" value="{{ s.sample_clock }}"> <span class="muted small">비우면 오늘(시연용)</span></div>
+    </div>
+  </div>
+  <div class="panel">
+    <h2 style="margin-top:0">기준 반영</h2>
+    <div class="kv">
+      <div>자동 반영</div><div><label><input type="checkbox" name="auto_apply_enabled" value="1" {{ 'checked' if s.auto_apply_enabled }}> 사용(기본 끔)</label>
+        <div class="muted small">구조화 원천 값만 있고 LLM 제안 수치가 없으며 회귀 테스트를 통과한 변경안만 승인 없이 반영하고 관리자에게 사후 확인을 요청합니다.</div></div>
+      <div>재검수 대상 기간</div><div><input type="number" name="reinspect_window_days" value="{{ s.reinspect_window_days }}" min="1"> 일</div>
+      <div>LLM 사용</div><div><label><input type="checkbox" name="llm_enabled" value="1" {{ 'checked' if s.llm_enabled }}> 설명 문구·변경안 초안 보조</label>
+        <div class="muted small">인증 정보(ANTHROPIC_API_KEY 등)가 없으면 템플릿으로 동작합니다. 판정·수치에는 쓰지 않습니다.</div></div>
+      <div>LLM 모델</div><div><input type="text" name="llm_model" value="{{ s.llm_model }}"></div>
+      <div>ESRM 어댑터</div><div><select name="esrm_adapter">{% for a, l in [('mock','모의 ESRM 테이블'),('file','파일 내보내기(JSONL)'),('api','API(후속 단계)')] %}<option value="{{ a }}" {{ 'selected' if s.esrm_adapter == a }}>{{ l }}</option>{% endfor %}</select></div>
+    </div>
+  </div>
+</div>
+<div class="panel">
+  <h2 style="margin-top:0">수정 모드</h2>
+  <div class="kv">
+    <div>모드</div><div><label><input type="radio" name="fix_mode" value="confirm" {{ 'checked' if s.fix_mode == 'confirm' }}> 확인 후 수정(기본)</label>
+      <label><input type="radio" name="fix_mode" value="auto" {{ 'checked' if s.fix_mode == 'auto' }}> 자동 수정</label></div>
+    <div>자동 수정 대상 룰</div><div>{% for r in rules if r.auto_fixable %}<label><input type="checkbox" name="auto_fix_rules" value="{{ r.rule_id }}" {{ 'checked' if r.rule_id in s.auto_fix_rules }}> {{ r.rule_id }} {{ r.name }}</label><br>{% endfor %}
+      <span class="muted small">공제 요건 판단 룰(YE-01~07)과 급변·귀속연도 룰은 자동 수정할 수 없습니다.</span></div>
+    <div>영향 금액 상한</div><div><input type="number" name="auto_fix_amount_threshold" value="{{ s.auto_fix_amount_threshold }}" min="0"> 원 <span class="muted small">(운영 정책값)</span></div>
+    <div>최소 신뢰도</div><div><input type="number" step="0.01" min="0" max="1" name="auto_fix_min_confidence" value="{{ s.auto_fix_min_confidence }}"></div>
+    <div>최근 반영 기준 보호</div><div><input type="number" name="recent_rule_protect_days" value="{{ s.recent_rule_protect_days }}" min="0"> 일</div>
+  </div>
+</div>
+<button class="btn primary">저장</button>
+</form>
+{% endblock %}

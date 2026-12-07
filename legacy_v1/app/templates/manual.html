@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m with context %}
+{% block content %}
+<p><a href="{{ url_for('briefing.index') }}">← 브리핑</a></p>
+<h1>수동 등록</h1>
+<p class="muted">사이트 접근이 막히거나 구조가 바뀐 경우 공문·기사 내용을 직접 입력합니다. 자동 수집과 같은 5단계 판정·반영 규칙이 적용됩니다.
+  (보조 출처를 고르면 최대 '후보'까지만 판정됩니다.)</p>
+<form method="post" class="card">{{ m.csrf() }}
+  <label class="f">출처</label>
+  <select name="source_id">{% for s in sources %}<option value="{{ s.id }}" {{ 'selected' if form.source_id|string == s.id|string }}>{{ s.name }} ({{ '공식' if s.category == 'official' else '보조' }} · {{ s.trust_grade }})</option>{% endfor %}</select>
+  <label class="f">제목 *</label><input type="text" name="title" style="width:100%" value="{{ form.title }}">
+  <label class="f">URL</label><input type="url" name="url" style="width:100%" value="{{ form.url }}">
+  <label class="f">본문</label><textarea name="content" rows="6">{{ form.content }}</textarea>
+  <div class="grid">
+    <div><label class="f">게시일</label><input type="date" name="published_at" value="{{ form.published_at }}"></div>
+    <div><label class="f">공포일</label><input type="date" name="promulgation_date" value="{{ form.promulgation_date }}"></div>
+    <div><label class="f">시행일</label><input type="date" name="effective_date" value="{{ form.effective_date }}"></div>
+    <div><label class="f">적용 귀속연도</label><input type="number" name="tax_year" value="{{ form.tax_year }}"></div>
+  </div>
+  <label class="f">구조화 변경값(선택, JSON) — 확정 시 이 값으로만 룰 새 버전이 만들어집니다</label>
+  <textarea name="proposed_changes" rows="3" placeholder='[{"rule_id": "R-008", "tax_year": 2026, "formula_patch": {"cap": 600000}}]'>{{ form.proposed_changes }}</textarea>
+  <div style="margin-top:12px"><button class="btn btn-pri">등록</button></div>
+</form>
+{% endblock %}

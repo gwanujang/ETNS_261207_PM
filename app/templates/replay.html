@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% block title %}리플레이{% endblock %}
+{% block content %}
+<h1>리플레이 <span class="muted small">읽기 전용 · 과거 시점의 개정 보드와 기준 버전 재현</span></h1>
+<div class="panel row">
+  <label>기간 <input type="date" id="from" value="{{ date_from }}"> ~ <input type="date" id="to" value="{{ date_to }}"></label>
+  <button class="btn" id="load">불러오기</button>
+  <span class="spacer"></span>
+  <button class="btn" id="prev">◀</button><button class="btn primary" id="play">재생</button><button class="btn" id="next">▶</button>
+  <select id="speed"><option value="1500">느리게</option><option value="800" selected>보통</option><option value="300">빠르게</option></select>
+</div>
+<div class="panel"><input type="range" id="pos" min="0" max="0" value="0" style="width:100%">
+  <div class="row"><b id="cur">-</b><span class="spacer"></span><span class="muted small" id="cnt"></span></div></div>
+<div class="grid g3">
+  <div class="panel" style="grid-column: span 2"><h2 style="margin-top:0">이 날짜 기준 개정 보드</h2><div class="board" id="board"></div></div>
+  <div class="panel"><h2 style="margin-top:0">이벤트</h2><div class="replay-log" id="log"></div></div>
+</div>
+<div class="panel"><h2 style="margin-top:0">이 날짜에 활성인 기준</h2><div id="rs"></div></div>
+<script>
+(function(){
+  const STAGES = [["detected","감지"],["candidate","후보"],["passed","의결"],["confirmed","확정"],["effective","시행"],["closed","종료"]];
+  let evs = [], i = -1, timer = null;
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+  const fmt = v => typeof v === "number" ? v.toLocaleString("ko-KR") : (typeof v === "object" ? JSON.stringify(v) : String(v));
+  async function load(){
+    stop();
+    const r = await fetch(`{{ url_for('replay.events') }}?from=${$("from").value}&to=${$("to").value}`);
+    evs = await r.json(); i = -1;
+    $("pos").max = Math.max(evs.length - 1, 0); $("pos").value = 0;
+    $("log").innerHTML = evs.map((e, k) => `<div data-k="${k}" class="small"><span class="mono">${esc(e.date)}</span> <span class="badge ${e.type==='ruleset'?'info':''}">${e.type==='ruleset'?'기준':'단계'}</span> ${esc(e.text)}</div>`).join("") || '<div class="empty">이벤트 없음</div>';
+    $("cnt").textContent = `이벤트 ${evs.length}건`;
+    if (evs.length) go(0); else show($("from").value);
+  }
+  async function show(date){
+    $("cur").textContent = date;
+    const r = await fetch(`{{ url_for('replay.as_of') }}?date=${date}`);
+    const d = await r.json();
+    $("board").innerHTML = STAGES.map(([k, l]) => `<div class="col"><h3>${l} <span class="muted">${(d.board[k]||[]).length}</span></h3>` +
+      (d.board[k]||[]).map(c => `<div class="card"><b>${esc(c.title)}</b><div class="small muted">${esc(c.law_name)} · ${esc(c.since)}~</div></div>`).join("") + "</div>").join("");
+    $("rs").innerHTML = d.rulesets.map(v => `<details><summary><b>${v.tax_year} 귀속</b> ${esc(v.label)} <span class="muted small">(${esc(v.activated_at)} 반영)</span></summary>` +
+      `<table><tr><th>룰.파라미터</th><th>값</th><th>룰 버전</th><th></th></tr>` +
+      v.params.map(p => `<tr><td>${esc(p.rule_id)}.${esc(p.param_key)}</td><td class="mono">${esc(fmt(p.value))}</td><td>v${p.rule_version}</td><td>${p.is_sample?'<span class="badge sample">샘플</span>':'<span class="badge ok">검증</span>'}</td></tr>`).join("") +
+      `</table></details>`).join("") || '<div class="empty">활성 기준 없음</div>';
+  }
+  function go(k){
+    if (!evs.length) return;
+    i = Math.max(0, Math.min(k, evs.length - 1));
+    $("pos").value = i;
+    document.querySelectorAll("#log div[data-k]").forEach(el => { const n = +el.dataset.k; el.style.opacity = n <= i ? 1 : .35; el.style.fontWeight = n === i ? 700 : 400; });
+    const el = document.querySelector(`#log div[data-k="${i}"]`); if (el) el.scrollIntoView({block: "nearest"});
+    show(evs[i].date);
+  }
+  function stop(){ if (timer) { clearInterval(timer); timer = null; $("play").textContent = "재생"; } }
+  $("load").onclick = load;
+  $("prev").onclick = () => { stop(); go(i - 1); };
+  $("next").onclick = () => { stop(); go(i + 1); };
+  $("pos").oninput = e => { stop(); go(+e.target.value); };
+  $("play").onclick = () => {
+    if (timer) return stop();
+    if (i >= evs.length - 1) i = -1;
+    $("play").textContent = "멈춤";
+    timer = setInterval(() => { if (i >= evs.length - 1) return stop(); go(i + 1); }, +$("speed").value);
+  };
+  load();
+})();
+</script>
+{% endblock %}

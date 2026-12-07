@@ -1,0 +1,10 @@
+{
+  "_comment": "개정 조문 → 영향 룰/파라미터 매핑(결정적 영향 룰 추천). 조문 표기는 법령명 + 공백 + 제N조 형식.",
+  "map": {
+    "소득세법 제50조": [["YE-01", "dep_income_limit"], ["YE-02", "dep_wage_only_limit"], ["YE-03", "age_child_max"], ["YE-03", "age_parent_min"], ["YE-03", "age_sibling_max"], ["YE-03", "age_sibling_min"]],
+    "소득세법 제51조": [["YE-07", "senior_age_min"]],
+    "소득세법 제59조의4": [["YE-09", "caps"], ["YE-10", "rates"]],
+    "조세특례제한법 제126조의2": [["YE-09", "caps"], ["YE-10", "rates"]],
+    "소득세법 제53조": [["YE-04", "relation_codes"], ["YE-04", "cohabit_required"]]
+  }
+}

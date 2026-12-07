@@ -1,0 +1,10 @@
+[
+  {"name": "국가법령정보센터", "category": "official", "trust_grade": "A", "url": "https://www.law.go.kr",
+   "collector_type": "html", "parse_config": {"item_selector": "", "title_selector": "", "link_selector": ""}},
+  {"name": "국세청", "category": "official", "trust_grade": "B", "url": "https://www.nts.go.kr",
+   "collector_type": "html", "parse_config": {"item_selector": "", "title_selector": "", "link_selector": ""}},
+  {"name": "재정경제부", "category": "official", "trust_grade": "B", "url": "https://www.mofe.go.kr",
+   "collector_type": "rss", "parse_config": {}},
+  {"name": "경제뉴스(보조)", "category": "secondary", "trust_grade": "C", "url": "",
+   "collector_type": "rss", "parse_config": {}}
+]

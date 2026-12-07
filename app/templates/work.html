@@ -1,0 +1,346 @@
+{% extends "base.html" %}{% import "_m.html" as m with context %}
+{% block title %}{{ d.original_name }}{% endblock %}
+{% block body_class %}wide{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='vendor/tabulator/tabulator.min.css') }}">
+{% endblock %}
+{% block content %}
+<div class="wk-top">
+  <div class="wk-id">
+    <div class="wk-name" title="{{ d.original_name }}">📄 <span id="docName">{{ d.original_name }}</span></div>
+    <div class="wk-meta">
+      <span>ESRM <b>{{ d.esrm_request_no }}</b>{% if req %} · {{ req.client_name }}{% endif %}</span>
+      <span class="badge info" id="verLabel">{{ d.tax_year }} 귀속</span>
+      <span class="small muted" id="revLabel"></span>
+    </div>
+  </div>
+  <div class="wk-actions">
+    <span class="wk-status" id="status" aria-live="polite"></span>
+    <label class="toggle" title="안전 조건을 모두 만족하는 오류만 자동으로 고칩니다. 공제 요건 판단은 자동 수정하지 않습니다.">
+      <input type="checkbox" id="autoToggle"><span class="sl"></span> 자동 수정
+    </label>
+    <form id="upForm" method="post" action="{{ url_for('work.upload') }}" enctype="multipart/form-data" hidden>{{ m.csrf() }}
+      <input type="hidden" name="request_no" value="{{ d.esrm_request_no }}">
+      <input type="hidden" name="tax_year" value="{{ d.tax_year }}">
+      <input type="file" name="file" accept=".xlsx" id="upFile">
+    </form>
+    <button class="btn" id="upBtn" type="button">📤 엑셀 올리기</button>
+    <a class="btn primary" href="{{ url_for('work.download', doc_id=d.id) }}" id="dlBtn">⬇ 수정본 받기</a>
+  </div>
+</div>
+
+<div class="wk-notice" id="notice" hidden>
+  ⚠️ 이 문서에 영향 주는 기준 변경 <b id="noticeN">0</b>건 · <button class="btn small primary" id="recheckBtn" type="button">다시 검사</button>
+</div>
+
+<div class="wk-stages" role="tablist" aria-label="검토 단계">
+  <button class="stg on" data-stage="1" role="tab">① {{ stage_labels['1'] }} <span class="n" id="cnt1">-</span></button>
+  <button class="stg" data-stage="2" role="tab">② {{ stage_labels['2'] }} <span class="n" id="cnt2">-</span></button>
+  <span class="small muted wk-legend"><i class="lg err"></i>오류 <i class="lg chk"></i>확인 필요 · 칸을 고치면 0.5초 뒤 그 행만 다시 검사합니다</span>
+</div>
+
+<div class="wk-main">
+  <section class="wk-sheet">
+    <div class="wk-tabs" id="tabs"></div>
+    <div class="wk-grid" id="grids"></div>
+    <div class="wk-sheetbar"><button class="btn small" id="addRow" type="button">＋ 행 추가</button>
+      <span class="small muted">주민등록번호는 화면에서 가려 보입니다(칸을 누르면 수정 가능).</span></div>
+  </section>
+  <aside class="wk-panel">
+    <div class="wk-panel-h"><b id="panelTitle">피드백</b> <span class="small muted" id="panelSub"></span></div>
+    <div id="cards" class="wk-cards"><div class="empty">불러오는 중…</div></div>
+    <details class="wk-extra" id="autoBox" hidden><summary>자동 수정됨 <b id="autoN">0</b>건 (되돌리기)</summary><div id="autoList"></div></details>
+    <details class="wk-extra" id="skipBox" hidden><summary>건너뛴 항목 <b id="skipN">0</b>건</summary><div id="skipList"></div></details>
+  </aside>
+</div>
+
+<dialog id="reqDlg" class="wk-dlg">
+  <h3 style="margin:0 0 6px">확인 요청 초안</h3>
+  <p class="small muted" style="margin:0 0 10px">자동으로 보내지 않습니다. 복사해서 고객사 담당자에게 메일·메신저로 보내세요. 회신 전까지 이 항목은 고치지 않는 것을 권합니다.</p>
+  <textarea id="reqText" rows="11" readonly></textarea>
+  <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px">
+    <button class="btn" type="button" id="reqClose">닫기</button>
+    <button class="btn primary" type="button" id="reqCopy">복사하기</button>
+  </div>
+</dialog>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='vendor/tabulator/tabulator.min.js') }}"></script>
+<script>
+(function () {
+  const DOC_ID = {{ d.id }};
+  const CSRF = {{ csrf_token()|tojson }};
+  const API = {{ url_for('work.api_state', doc_id=d.id)|tojson }}.replace(/\/state$/, "");
+  const VALIDATE = {{ url_for('work.api_validate_row')|tojson }};
+  const LABELS = {{ stage_labels|tojson }};
+  let ST = null, stage = 1, active = null, IDX = {}, selKey = null;
+  const tables = {}, timers = {}, dirty = {};
+  let queue = Promise.resolve();
+  const $ = (id) => document.getElementById(id);
+
+  // ── 공통 ─────────────────────────────────────────
+  function esc(s) { return String(s ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c])); }
+  async function api(url, body, method) {
+    let r, j;
+    try {
+      r = await fetch(url, {method: method || (body === undefined ? "GET" : "POST"),
+        headers: {"Content-Type": "application/json", "X-CSRF-Token": CSRF},
+        body: body === undefined ? undefined : JSON.stringify(body)});
+      j = await r.json();
+    } catch (e) { return {ok: false, error: "서버와 연결하지 못했습니다"}; }
+    if (!r.ok && j.ok !== false) j = {ok: false, error: j.error || ("오류 " + r.status)};
+    return j;
+  }
+  function enqueue(fn) { queue = queue.then(fn).catch(e => status(String(e), "err")); return queue; }
+  let stT = null;
+  function status(msg, kind) {
+    const el = $("status"); el.textContent = msg || ""; el.className = "wk-status " + (kind || "");
+    clearTimeout(stT); if (kind === "ok") stT = setTimeout(() => { el.textContent = ""; }, 3500);
+  }
+  function mask(v) { const m = String(v).match(/^(\d{6})-?(\d)(\d{6})$/); return m ? m[1] + "-" + m[2] + "******" : String(v); }
+  function sheetOf(k) { return ST.sheets.find(s => s.key === k); }
+  function firstCol(k) { const s = sheetOf(k); return s && s.columns.length ? s.columns[0].key : null; }
+  function colOf(f) { return f.column_key || firstCol(f.sheet_key); }
+  function visible() { return ST.findings.filter(f => f.stage === stage && !f.skipped); }
+  function sheetOrder(k) { return ST.sheets.findIndex(s => s.key === k); }
+
+  // ── 셀 색칠 인덱스 ─────────────────────────────────
+  function buildIndex() {
+    IDX = {};
+    for (const f of visible()) {
+      const m = (IDX[f.sheet_key] = IDX[f.sheet_key] || {});
+      const k = f.row + "|" + colOf(f);
+      if (!m[k] || (m[k].sev === "check" && f.severity === "error")) m[k] = {sev: f.severity, key: f.key};
+      for (const rc of f.related_cols || []) { const rk = f.row + "|" + rc; if (!m[rk]) m[rk] = {sev: "rel", key: f.key}; }
+    }
+  }
+  function fmt(sk, col) {
+    return function (cell) {
+      const el = cell.getElement();
+      el.classList.remove("c-err", "c-chk", "c-rel");
+      const hit = (IDX[sk] || {})[cell.getRow().getData()._row + "|" + col.key];
+      if (hit) el.classList.add(hit.sev === "error" ? "c-err" : hit.sev === "rel" ? "c-rel" : "c-chk");
+      const v = cell.getValue();
+      if (v === null || v === undefined || v === "") return "";
+      if (col.personal) return esc(mask(v));
+      if (col.numeric && typeof v === "number" && !/year$/.test(col.key)) return esc(v.toLocaleString("ko-KR"));
+      return esc(v);
+    };
+  }
+
+  // ── 시트 ──────────────────────────────────────────
+  function buildTable(sh) {
+    const el = document.createElement("div");
+    el.id = "t-" + sh.key; el.className = "wk-table";
+    $("grids").appendChild(el);
+    const cols = [{title: "행", field: "_row", frozen: true, width: 52, headerSort: false, hozAlign: "center", cssClass: "rowno"}]
+      .concat(sh.columns.map(c => ({title: c.title + (c.required ? " *" : ""), field: c.key, editor: "input", headerSort: false,
+        hozAlign: c.numeric ? "right" : "left", formatter: fmt(sh.key, c), minWidth: 96})));
+    const t = new Tabulator(el, {data: sh.rows.map(r => Object.assign({}, r)), index: "_row", columns: cols,
+      layout: "fitDataFill", height: "100%", placeholder: "행이 없습니다. [＋ 행 추가]로 입력을 시작하세요."});
+    t.on("cellEdited", c => onEdit(sh.key, c));
+    t.on("cellClick", (e, c) => onCellClick(sh.key, c));
+    tables[sh.key] = t;
+    return t;
+  }
+  function renderTabs() {
+    const per = {};
+    for (const f of visible()) per[f.sheet_key] = (per[f.sheet_key] || 0) + 1;
+    $("tabs").innerHTML = ST.sheets.map(s => `<button type="button" class="wk-tab ${s.key === active ? "on" : ""}" data-sheet="${esc(s.key)}">${esc(s.name)}${per[s.key] ? ` <span class="n">${per[s.key]}</span>` : ""}</button>`).join("");
+  }
+  function showSheet(k) {
+    active = k;
+    for (const el of document.querySelectorAll(".wk-table")) el.hidden = el.id !== "t-" + k;
+    let t = tables[k];
+    if (!t) { t = buildTable(sheetOf(k)); } else { t.redraw(true); }
+    renderTabs();
+    return t;
+  }
+  $("tabs").addEventListener("click", e => { const b = e.target.closest("[data-sheet]"); if (b) showSheet(b.dataset.sheet); });
+  $("addRow").addEventListener("click", () => {
+    const t = tables[active]; if (!t) return;
+    const next = Math.max(1, ...t.getData().map(r => r._row || 0)) + 1;
+    const blank = {_row: next}; for (const c of sheetOf(active).columns) blank[c.key] = null;
+    t.addRow(blank).then(r => { t.scrollToRow(next, "bottom", false).catch(() => {}); });
+  });
+
+  // ── 편집 → 0.5초 뒤 그 행만 검사 → 저장 ─────────────
+  function onEdit(sk, cell) {
+    const v = cell.getValue(), old = cell.getOldValue();
+    if (String(v ?? "") === String(old ?? "")) return;
+    const row = cell.getRow().getData()._row, k = sk + "|" + row;
+    (dirty[k] = dirty[k] || {})[cell.getField()] = v;
+    status("검사 중…");
+    clearTimeout(timers[k]);
+    timers[k] = setTimeout(() => flushRow(sk, row), 500);
+  }
+  async function flushRow(sk, row) {
+    const k = sk + "|" + row, changes = dirty[k];
+    delete dirty[k];
+    if (!changes) return;
+    const r0 = tables[sk].getRow(row);
+    if (!r0) return;
+    const vals = Object.assign({}, r0.getData()); delete vals._row;
+    const vr = await api(VALIDATE, {document_id: DOC_ID, sheet: sk, row: row, values: vals});
+    if (vr.ok) {
+      ST.findings = ST.findings.filter(f => !(f.sheet_key === sk && f.row === row)).concat(vr.findings);
+      renderFindings();
+    }
+    enqueue(async () => {
+      status("저장 중…");
+      const edits = Object.entries(changes).map(([c, v]) => ({sheet_key: sk, row: row, col_key: c, value: v}));
+      const r = await api(API + "/edits", {edits: edits});
+      if (!r.ok) { status(r.error, "err"); return; }
+      applyState(r.state, {keepData: true});
+      status("저장됨", "ok");
+    });
+  }
+
+  // ── 상태 반영 ─────────────────────────────────────
+  function applyState(s, opt) {
+    ST = s;
+    buildIndex();
+    if (!(opt && opt.keepData)) {
+      for (const sh of s.sheets) if (tables[sh.key]) tables[sh.key].replaceData(sh.rows.map(r => Object.assign({}, r)));
+    }
+    renderTop();
+    renderFindings();
+  }
+  function renderTop() {
+    const v = ST.version;
+    $("verLabel").textContent = v.is_latest ? `${ST.document.tax_year} 귀속 최신` : `${v.label} (최신 아님)`;
+    $("verLabel").className = "badge " + (v.is_latest ? "info" : "warn");
+    $("verLabel").title = "적용 기준 버전: " + v.label;
+    $("revLabel").textContent = ST.document.revision ? `수정본 ${ST.document.revision}판 · 원본 보존` : "원본 그대로";
+    $("autoToggle").checked = ST.fix_mode === "auto";
+    $("notice").hidden = !ST.notice; $("noticeN").textContent = ST.notice;
+  }
+  function counts() {
+    const c = {1: 0, 2: 0};
+    for (const f of ST.findings) if (!f.skipped) c[f.stage] = (c[f.stage] || 0) + 1;
+    return c;
+  }
+  function card(f) {
+    const sug = f.suggested !== null && f.suggested !== undefined;
+    const url = f.source_url && /^https?:\/\//.test(f.source_url) ? f.source_url : null;
+    return `<div class="fcard ${f.severity} ${f.key === selKey ? "sel" : ""}" data-key="${esc(f.key)}">
+      <div class="fc-h"><span class="sev ${f.severity}">${f.severity === "error" ? "오류" : "확인 필요"}</span><b>${esc(f.title)}</b>
+        ${f.reference_only ? '<span class="badge sample">참고용(기준값 검증 전)</span>' : ""}
+        ${f.eligibility ? '<span class="badge" title="공제 요건 판단은 자동 수정하지 않습니다">공제 요건</span>' : ""}</div>
+      <a href="#" class="fc-loc" data-go>${esc(f.location)}</a>
+      <div class="fc-r">${esc(f.description)}</div>
+      <div class="fc-v"><span class="cur">${esc(f.current_text || "(없음)")}</span> → ${sug ? `<span class="sug">${esc(f.suggested_text)}</span>` : '<span class="muted">확인 후 직접 입력</span>'}</div>
+      <div class="fc-b">
+        ${sug ? '<button type="button" class="btn primary small" data-fix>수정할까요?</button>' : '<button type="button" class="btn small" data-go>칸으로 이동</button>'}
+        <button type="button" class="btn small" data-skip>건너뛰기</button>
+        <button type="button" class="btn small" data-why>근거 보기</button>
+        ${f.can_request ? '<button type="button" class="btn small" data-req>✉ 확인 요청 보내기</button>' : ""}
+      </div>
+      <div class="fc-why" hidden>
+        룰 <b>${esc(f.rule_id)}</b> · 룰 버전 ${esc(f.rule_version)} · 기준 ${esc(ST.version.label)}<br>
+        근거: ${esc(f.source_ref || "출처 미입력")} ${url ? `<a href="${esc(url)}" target="_blank" rel="noopener">공식 출처 ↗</a>` : ""}
+        ${f.auto_reasons && f.auto_reasons.length ? `<br><span class="muted">자동 수정 제외 사유: ${esc(f.auto_reasons.join(", "))}</span>` : ""}
+      </div></div>`;
+  }
+  function renderFindings() {
+    buildIndex();
+    for (const k in tables) tables[k].getRows().forEach(r => r.reformat());
+    const c = counts();
+    $("cnt1").textContent = c[1]; $("cnt2").textContent = c[2];
+    document.querySelectorAll(".stg").forEach(b => b.classList.toggle("on", +b.dataset.stage === stage));
+    renderTabs();
+    const list = visible().sort((a, b) => sheetOrder(a.sheet_key) - sheetOrder(b.sheet_key) || a.row - b.row ||
+      (a.severity === b.severity ? 0 : a.severity === "error" ? -1 : 1));
+    $("panelTitle").textContent = (stage === 1 ? "① " : "② ") + LABELS[String(stage)];
+    $("panelSub").textContent = list.length ? `남은 항목 ${list.length}건` : "";
+    $("cards").innerHTML = list.length ? list.map(card).join("") :
+      `<div class="empty ok-empty">✅ 이 단계에서 고칠 항목이 없습니다.${c[stage === 1 ? 2 : 1] ? `<br><a href="#" data-stage-go="${stage === 1 ? 2 : 1}">다른 단계 ${c[stage === 1 ? 2 : 1]}건 보기 →</a>` : ""}</div>`;
+    const skipped = ST.findings.filter(f => f.skipped);
+    $("skipBox").hidden = !skipped.length; $("skipN").textContent = skipped.length;
+    $("skipList").innerHTML = skipped.map(f => `<div class="mini"><span>${esc(f.title)} · ${esc(f.location)}</span><button type="button" class="btn small" data-unskip="${esc(f.key)}">되살리기</button></div>`).join("");
+    const au = ST.auto_fixed || [];
+    $("autoBox").hidden = !au.length; $("autoN").textContent = au.length;
+    $("autoList").innerHTML = au.map(a => `<div class="mini"><span>${esc(a.sheet)}!${esc(a.cell)} · ${esc(a.old)} → <b>${esc(a.new)}</b> <span class="muted">${esc(a.rule_id || "")}</span></span><button type="button" class="btn small" data-revert="${a.id}">되돌리기</button></div>`).join("");
+  }
+
+  // ── 카드 ↔ 칸 이동 ────────────────────────────────
+  function find(key) { return ST.findings.find(f => f.key === key); }
+  function goTo(f) {
+    const t = active === f.sheet_key ? tables[active] : showSheet(f.sheet_key);
+    const hi = () => {
+      const row = t.getRow(f.row); if (!row) return;
+      const cell = row.getCell(colOf(f)); if (!cell) return;
+      t.scrollToColumn(colOf(f), "middle", false).catch(() => {});
+      const el = cell.getElement(); el.classList.add("c-flash"); setTimeout(() => el.classList.remove("c-flash"), 1600);
+    };
+    t.scrollToRow(f.row, "center", false).then(hi).catch(hi);
+  }
+  function selectCard(key, scroll) {
+    selKey = key;
+    document.querySelectorAll(".fcard").forEach(el => el.classList.toggle("sel", el.dataset.key === key));
+    if (scroll) { const el = [...document.querySelectorAll(".fcard")].find(x => x.dataset.key === key); if (el) el.scrollIntoView({block: "nearest", behavior: "smooth"}); }
+  }
+  function onCellClick(sk, cell) {
+    const row = cell.getRow().getData()._row, col = cell.getField();
+    const on = f => !f.skipped && f.sheet_key === sk && f.row === row;
+    let hits = ST.findings.filter(f => on(f) && colOf(f) === col);
+    if (!hits.length) hits = ST.findings.filter(f => on(f) && (f.related_cols || []).includes(col));
+    if (!hits.length) return;
+    const mine = hits.find(f => f.stage === stage) || hits[0];
+    if (mine.stage !== stage) { stage = mine.stage; renderFindings(); }
+    selectCard(mine.key, true);
+  }
+
+  // ── 버튼 ─────────────────────────────────────────
+  function mutate(path, body, okMsg) {
+    return enqueue(async () => {
+      status("처리 중…");
+      const r = await api(API + path, body);
+      if (!r.ok) { status(r.error, "err"); const s = await api(API + "/state"); if (s && s.findings) applyState(s); return; }
+      applyState(r.state);
+      status(typeof okMsg === "function" ? okMsg(r) : okMsg, "ok");
+    });
+  }
+  $("cards").addEventListener("click", e => {
+    const sg = e.target.closest("[data-stage-go]");
+    if (sg) { e.preventDefault(); stage = +sg.dataset.stageGo; renderFindings(); return; }
+    const el = e.target.closest(".fcard"); if (!el) return;
+    const f = find(el.dataset.key); if (!f) return;
+    if (e.target.closest("[data-fix]")) return mutate("/fix", {key: f.key}, "수정했습니다 · 변경 이력에 기록됨");
+    if (e.target.closest("[data-skip]")) return mutate("/skip", {key: f.key}, "건너뛰었습니다");
+    if (e.target.closest("[data-why]")) { const w = el.querySelector(".fc-why"); w.hidden = !w.hidden; return; }
+    if (e.target.closest("[data-req]")) { $("reqText").value = f.request_draft || ""; $("reqDlg").showModal(); return; }
+    if (e.target.closest("a, button")) e.preventDefault();
+    selectCard(f.key, false); goTo(f);
+  });
+  $("skipList").addEventListener("click", e => { const b = e.target.closest("[data-unskip]"); if (b) mutate("/skip", {key: b.dataset.unskip, undo: true}, "다시 표시합니다"); });
+  $("autoList").addEventListener("click", e => { const b = e.target.closest("[data-revert]"); if (b) mutate("/revert", {change_id: +b.dataset.revert}, "되돌렸습니다"); });
+  document.querySelectorAll(".stg").forEach(b => b.addEventListener("click", () => { stage = +b.dataset.stage; renderFindings(); }));
+  $("autoToggle").addEventListener("change", e => mutate("/fix-mode", {mode: e.target.checked ? "auto" : "confirm"},
+    r => e.target.checked ? `자동 수정 켬 · ${(r.auto_changes || []).length}건 자동 수정` : "자동 수정 끔(확인 후 수정)"));
+  $("recheckBtn").addEventListener("click", () => mutate("/recheck", {}, "최신 기준으로 다시 검사했습니다"));
+  $("upBtn").addEventListener("click", () => $("upFile").click());
+  $("upFile").addEventListener("change", () => { if ($("upFile").files.length) { status("올리는 중…"); $("upForm").submit(); } });
+  $("reqClose").addEventListener("click", () => $("reqDlg").close());
+  $("reqCopy").addEventListener("click", async () => {
+    const t = $("reqText");
+    try { await navigator.clipboard.writeText(t.value); } catch (e) { t.select(); document.execCommand("copy"); }
+    $("reqCopy").textContent = "복사됨 ✓"; setTimeout(() => { $("reqCopy").textContent = "복사하기"; }, 1500);
+  });
+
+  // ── 시작 ─────────────────────────────────────────
+  api(API + "/state").then(s => {
+    if (!s || !s.findings) { $("cards").innerHTML = `<div class="empty">${esc((s && s.error) || "불러오지 못했습니다")}</div>`; return; }
+    ST = s;
+    const c = counts();
+    if (!c[1] && c[2]) stage = 2;
+    const firstErr = visible().sort((a, b) => sheetOrder(a.sheet_key) - sheetOrder(b.sheet_key))[0];
+    buildIndex();
+    showSheet(firstErr ? firstErr.sheet_key : ST.sheets[0].key);
+    applyState(s, {keepData: true});
+  });
+  window.__work = {get state() { return ST; }, get stage() { return stage; }, tables: tables};
+})();
+</script>
+{% endblock %}

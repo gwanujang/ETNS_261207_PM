@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m with context %}
+{% block content %}
+<h1>설정</h1>
+<form method="post" class="card">{{ m.csrf() }}
+  <h3>문서 수정 모드</h3>
+  <label><input type="radio" name="fix_mode" value="confirm" {{ 'checked' if s.fix_mode == 'confirm' }}> 확인 후 수정(기본) — 오류마다 "수정할까요?"를 묻고 승인한 것만 반영</label><br>
+  <label><input type="radio" name="fix_mode" value="auto" {{ 'checked' if s.fix_mode == 'auto' }}> 자동 수정 — 안전 조건을 모두 통과한 오류만 자동 반영</label>
+  <label class="f">자동 수정 적용 범위(오류 유형)</label>
+  {% for t in check_types %}<label><input type="checkbox" name="auto_scope" value="{{ t }}" {{ 'checked' if t in s.auto_scope }}> {{ TYPE_LABEL[t] }}</label>&nbsp; {% endfor %}
+  <div class="grid">
+    <div><label class="f">영향 금액 임계치(원) — 초과 시 확인</label><input type="number" name="amount_threshold" min="0" value="{{ s.amount_threshold }}"></div>
+    <div><label class="f">최근 변경 룰 보호 기간(일) — 검증 후 이 기간 내 룰은 확인</label><input type="number" name="recent_rule_days" min="0" value="{{ s.recent_rule_days }}"></div>
+  </div>
+  <div class="small muted" style="margin-top:6px">자동 모드에서도 항상 확인하는 경우: 영향 금액 임계치 초과·산정 불가, 신뢰도 낮음, 법령 해석 필요 룰, 샘플값 룰, 인적사항 변경, 최근 변경·검증 이력이 짧은 룰, 제안 값 없음.</div>
+
+  <h3>기준 변경 모니터링</h3>
+  <div class="grid">
+    <div><label class="f">아침 브리핑 시각(HH:MM)</label><input type="text" name="briefing_time" value="{{ s.briefing_time }}" size="6">
+      <div class="small muted">다음 실행: {{ next_run or '-' }}</div></div>
+    <div><label class="f">확정 항목 반영 방식</label>
+      <label><input type="radio" name="rule_apply_mode" value="auto_notify" {{ 'checked' if s.rule_apply_mode == 'auto_notify' }}> 자동 반영 후 알림(기본)</label><br>
+      <label><input type="radio" name="rule_apply_mode" value="admin_approval" {{ 'checked' if s.rule_apply_mode == 'admin_approval' }}> 관리자 승인제</label></div>
+    <div><label class="f">수집 방식</label><label><input type="checkbox" name="sample_mode" {{ 'checked' if s.sample_mode }}> 샘플 데이터 모드(외부 사이트 미접속)</label></div>
+    <div><label class="f">LLM 보조</label><label><input type="checkbox" name="llm_enabled" {{ 'checked' if s.llm_enabled }}> 요약·설명 문구에 LLM 사용</label>
+      <div class="small muted">{{ 'anthropic 패키지 설치됨' if llm_ready else 'anthropic 패키지 미설치 — 켜도 규칙 기반으로 동작' }}. 개인정보는 제거 후 전송, 판정·계산에는 사용하지 않습니다.</div></div>
+  </div>
+
+  <h3>이상치 기준 / 담당자</h3>
+  <div class="grid">
+    <div><label class="f">전년 대비 변동률 기준(0.5 = 50%)</label><input type="text" name="anomaly_yoy_ratio" value="{{ s.anomaly_yoy_ratio }}"></div>
+    <div><label class="f">타 직원 대비 z-score 기준</label><input type="text" name="anomaly_z" value="{{ s.anomaly_z }}"></div>
+    <div><label class="f">담당자 이름(승인자로 기록)</label><input type="text" name="operator_name" value="{{ s.operator_name }}"></div>
+  </div>
+  <div style="margin-top:14px"><button class="btn btn-pri">저장</button></div>
+</form>
+{% endblock %}

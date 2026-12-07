@@ -1,0 +1,10 @@
+{
+  "_comment": "공제 항목 분류(구조 정의, 세법 수치 아님). type: income=소득공제, credit=세액공제",
+  "items": {
+    "INS":  {"name": "보장성보험료", "type": "credit"},
+    "MED":  {"name": "의료비", "type": "credit"},
+    "EDU":  {"name": "교육비", "type": "credit"},
+    "DON":  {"name": "기부금", "type": "credit"},
+    "CARD": {"name": "신용카드 등", "type": "income"}
+  }
+}

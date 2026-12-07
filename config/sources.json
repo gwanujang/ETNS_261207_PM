@@ -1,0 +1,22 @@
+{
+  "_comment": "외부 API 설정. 인증값은 환경 변수로만 받는다. 엔드포인트·서비스 ID·필드명은 개발 착수 시 공식 가이드로 확인 필요(실호출 미검증).",
+  "moleg": {
+    "name": "법제처 국가법령정보 공동활용 - 신구법 비교",
+    "list_url": "https://www.law.go.kr/DRF/lawSearch.do",
+    "params": {"target": "oldAndNew", "type": "JSON"},
+    "query_param": "query",
+    "auth_param": "OC",
+    "auth_env": "MOLEG_OC",
+    "timeout": 15
+  },
+  "assembly": {
+    "name": "국회 열린국회정보 - 의안정보",
+    "list_url": "https://open.assembly.go.kr/portal/openapi/{service_id}",
+    "service_id_env": "ASSEMBLY_BILL_SERVICE_ID",
+    "params": {"Type": "json", "pIndex": 1, "pSize": 100},
+    "query_param": "BILL_NAME",
+    "auth_param": "KEY",
+    "auth_env": "ASSEMBLY_API_KEY",
+    "timeout": 15
+  }
+}

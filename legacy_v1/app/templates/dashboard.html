@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m with context %}
+{% block content %}
+<h1>대시보드 <span class="muted small">{{ today }}</span></h1>
+
+<div class="grid">
+  <div class="card">
+    <div class="muted">오늘 브리핑</div>
+    {% if briefing %}
+      {% if briefing.confirmed_count == 0 %}<div class="stat">오늘 확정 변경 없음</div>
+      {% else %}<div class="stat" style="color:var(--ok)">확정 변경 {{ briefing.confirmed_count }}건</div>{% endif %}
+      <div class="small">후보·의결 {{ briefing.candidate_count }} · 감지 {{ briefing.detected_count }} · 생성 {{ briefing.generated_at }}</div>
+    {% else %}
+      <div class="stat muted">아직 수집 전</div>
+      <div class="small">다음 자동 수집: {{ next_run or '-' }}{% if last %} · 최근 브리핑 {{ last.briefing_date }}{% endif %}</div>
+    {% endif %}
+    <div style="margin-top:8px">
+      <form class="inline" method="post" action="{{ url_for('briefing.run_now') }}">{{ m.csrf() }}<button class="btn btn-pri btn-sm">지금 수집</button></form>
+      <a class="btn btn-sm" href="{{ url_for('briefing.index') }}">브리핑 보기</a>
+    </div>
+  </div>
+  <div class="card">
+    <div class="muted">승인·확인 대기</div>
+    <div class="small" style="line-height:1.9">
+      룰 반영 승인 대기 <b>{{ pending.rule_approval }}</b>건<br>
+      확정 항목 값 입력 필요 <b>{{ pending.value_needed }}</b>건<br>
+      검수 수정안 대기 <b>{{ pending.findings }}</b>건
+    </div>
+  </div>
+  <div class="card">
+    <div class="muted">기준 DB</div>
+    {% if sample_rules %}
+      <div class="stat" style="color:var(--warn)">{{ sample_rules }}개</div>
+      <div class="small">활성 룰 중 <b>샘플값(검증 필요)</b>. 실제 세법 수치로 검증 후 수정하세요.</div>
+    {% else %}<div class="stat" style="color:var(--ok)">모두 검증됨</div>{% endif %}
+    <div style="margin-top:8px"><a class="btn btn-sm" href="{{ url_for('rules.index', sample='1') }}">샘플값 룰 보기</a></div>
+  </div>
+</div>
+
+{% if auto_applied %}
+<h2>최근 기준 반영 알림</h2>
+<table>
+  <tr><th>시각</th><th>행위</th><th>대상</th><th>처리자</th></tr>
+  {% for a in auto_applied %}
+  <tr><td>{{ a.ts }}</td><td>{{ '자동 반영' if a.action == 'RULE_APPLY_AUTO' else '승인 반영' }}</td>
+      <td><a href="{{ url_for('rules.versions', rule_id=a.target_id.split(' ')[0]) }}">{{ a.target_id }}</a></td><td>{{ a.actor }}</td></tr>
+  {% endfor %}
+</table>
+{% endif %}
+
+<h2>최근 검수</h2>
+<table>
+  <tr><th>검수 시각</th><th>파일</th><th>귀속연도</th><th>상태</th><th>오류</th><th>영향 금액</th><th></th></tr>
+  {% for r in runs %}
+  <tr><td>{{ r.created_at }}</td><td>{{ r.original_filename }}</td><td>{{ r.tax_year }}</td>
+      <td>{% if r.status == 'done' %}<span class="badge b-ok">완료</span>{% else %}<span class="badge b-bad">실패</span>{% endif %}</td>
+      <td>{{ r.error_count }}</td><td>{{ r.total_impact|won }}원</td>
+      <td><a href="{{ url_for('reviews.detail', run_id=r.id) }}">리포트</a></td></tr>
+  {% else %}
+  <tr><td colspan="7" class="muted">검수 이력이 없습니다. <a href="{{ url_for('reviews.index') }}">문서 검수</a>에서 엑셀을 올려 보세요.</td></tr>
+  {% endfor %}
+</table>
+{% endblock %}

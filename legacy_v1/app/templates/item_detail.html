@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m with context %}
+{% block content %}
+<p><a href="{{ url_for('briefing.index') }}">← 브리핑</a></p>
+<h1>{{ it.title }}</h1>
+<div class="card">
+  <table class="kv">
+    <tr><td>단계</td><td>{{ m.stage_badge(it.stage) }} <span class="small">{{ it.stage_reason }}</span></td></tr>
+    <tr><td>출처</td><td>{{ it.source_name }} ({{ '공식' if it.category == 'official' else '보조' }} · 등급 {{ it.trust_grade }})
+      {% if it.is_sample %}<span class="badge b-warn">샘플 데이터</span>{% endif %}</td></tr>
+    <tr><td>링크</td><td>{% if it.url %}<a href="{{ it.url }}" target="_blank" rel="noopener">{{ it.url }}</a>{% else %}-{% endif %}</td></tr>
+    <tr><td>공포일 / 시행일 / 귀속연도</td><td>{{ it.promulgation_date or '-' }} / {{ it.effective_date or '-' }} / {{ it.tax_year or '-' }}</td></tr>
+    <tr><td>요약</td><td>{{ it.summary }} <span class="muted small">({{ 'LLM 요약' if it.summary_by == 'llm' else '규칙 기반 요약' }})</span></td></tr>
+    <tr><td>반영 상태</td><td>{{ m.apply_badge(it.apply_state) }}</td></tr>
+  </table>
+</div>
+<h2>본문</h2>
+<div class="card"><pre style="white-space:pre-wrap">{{ it.content_text }}</pre></div>
+
+<h2>영향 룰</h2>
+<table><tr><th>룰</th><th>추천 근거</th><th>신뢰도</th><th>반영 버전</th></tr>
+{% for im in impacts %}<tr><td><a href="{{ url_for('rules.detail', rule_id=im.rule_id) }}">{{ im.rule_id }}</a></td>
+  <td>{{ {'rule':'키워드 규칙','llm':'LLM 추천','structured':'구조화 변경값'}[im.suggested_by] }}</td><td>{{ im.confidence }}</td>
+  <td>{{ 'v%s' % im.resulting_rule_version if im.resulting_rule_version else '-' }}</td></tr>
+{% else %}<tr><td colspan="4" class="muted">없음</td></tr>{% endfor %}
+</table>
+
+<h2>구조화 변경값</h2>
+<div class="card">
+  {% if proposed %}<pre>{{ proposed|pretty_json }}</pre>{% else %}<div class="muted">없음 — 본문에서 수치를 추정해 넣지 않습니다.</div>{% endif %}
+  {% if it.stage in ('confirmed','effective') and it.apply_state in ('pending_value','none') %}
+  <form method="post" action="{{ url_for('briefing.set_values', item_id=it.id) }}" style="margin-top:10px">{{ m.csrf() }}
+    <label class="f">변경값 입력(JSON 배열) — 공식 문서에서 확인한 값만 입력</label>
+    <textarea name="proposed_changes" rows="4">[{"rule_id": "R-008", "tax_year": {{ it.tax_year or 2026 }}, "formula_patch": {"cap": 0}}]</textarea>
+    <button class="btn btn-pri" style="margin-top:6px">저장 후 반영 처리</button>
+  </form>
+  {% endif %}
+  {% if it.apply_state == 'pending_approval' %}
+    <form class="inline" method="post" action="{{ url_for('briefing.approve', item_id=it.id) }}">{{ m.csrf() }}<button class="btn btn-pri">룰 반영 승인</button></form>
+    <form class="inline" method="post" action="{{ url_for('briefing.reject', item_id=it.id) }}">{{ m.csrf() }}<button class="btn btn-bad">반려</button></form>
+  {% endif %}
+</div>
+
+<h2>단계 이력</h2>
+<table><tr><th>시각</th><th>이전</th><th>이후</th><th>사유</th></tr>
+{% for h in hist %}<tr><td>{{ h.changed_at }}</td><td>{{ STAGE_LABEL[h.from_stage] if h.from_stage else '-' }}</td>
+  <td>{{ STAGE_LABEL[h.to_stage] }}</td><td>{{ h.reason }}</td></tr>{% endfor %}
+</table>
+{% endblock %}

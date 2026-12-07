@@ -1,0 +1,19 @@
+{% extends "base.html" %}{% import "_m.html" as m with context %}
+{% block title %}감사 로그{% endblock %}
+{% block content %}
+<div class="row"><h1>감사 로그</h1><span class="spacer"></span><a class="btn small" href="{{ url_for('main.audit_csv', **q) }}">CSV</a></div>
+<p class="muted small">모든 행위는 추가만 가능하며 수정·삭제가 차단되어 있습니다(DB 트리거).</p>
+<form class="row" method="get" style="margin-bottom:10px">
+  <input type="date" name="from" value="{{ q.get('from','') }}"> ~ <input type="date" name="to" value="{{ q.get('to','') }}">
+  <select name="action"><option value="">전체 행위</option>{% for a in actions %}<option {{ 'selected' if q.get('action') == a }}>{{ a }}</option>{% endfor %}</select>
+  <button class="btn small">조회</button>
+</form>
+<table>
+<tr><th>시각</th><th>행위자</th><th>행위</th><th>대상</th><th>결과</th><th>상세</th></tr>
+{% for l in logs %}
+<tr><td class="small">{{ l.ts }}</td><td>{{ l.actor }}</td><td class="mono">{{ l.action }}</td><td class="small">{{ l.target_type }} {{ l.target_id or '' }}</td>
+<td>{% if l.result == 'ok' %}<span class="badge ok">ok</span>{% else %}<span class="badge err">{{ l.result }}</span>{% endif %}</td>
+<td class="mono small" style="max-width:520px;word-break:break-all">{{ l.detail }}</td></tr>
+{% else %}<tr><td colspan="6" class="empty">없음</td></tr>{% endfor %}
+</table>
+{% endblock %}

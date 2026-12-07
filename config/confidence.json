@@ -1,0 +1,6 @@
+{
+  "_comment": "결정적 신뢰도 계수. 점수 = 룰 기본 신뢰도 × 데이터 완전성 계수^(누락 필드 수) × 기준값 검증 상한",
+  "missing_field_factor": 0.8,
+  "sample_param_cap": 0.69,
+  "grades": {"high": 0.90, "medium": 0.70}
+}

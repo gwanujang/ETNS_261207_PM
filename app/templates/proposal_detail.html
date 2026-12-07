@@ -1,0 +1,67 @@
+{% extends "base.html" %}{% import "_m.html" as m with context %}
+{% block title %}변경안 #{{ p.id }}{% endblock %}
+{% block content %}
+{% set editable = current_user.role == 'admin' and p.status in ('draft', 'blocked') %}
+<p><a href="{{ url_for('proposals.index') }}">← 변경안 목록</a></p>
+<h1>변경안 #{{ p.id }} {{ m.pstatus(p.status) }}</h1>
+<div class="panel">
+  <div class="kv">
+    <div>대상</div><div>{% if p.item %}<a href="{{ url_for('amendments.detail', item_id=p.item.id) }}">{{ p.item.title }}</a> {{ m.stage(p.item.stage) }}{% else %}샘플값 검증(공식 출처 확인){% endif %}</div>
+    <div>적용 귀속연도</div><div>{{ p.tax_year }}</div>
+    {% if p.item %}<div>공포 / 시행</div><div>{{ p.item.promulgation_date }} ({{ p.item.promulgation_no }}) / {{ p.item.effective_date }}</div>{% endif %}
+    <div>초안 작성</div><div>{% if p.drafter == 'llm' %}<span class="badge ai">AI 초안</span> 제안 수치는 신구 조문과 대조해 확인하세요.{% elif p.drafter == 'structured' %}<span class="badge info">구조화 원천 값</span>{% else %}<span class="badge">템플릿</span> 값을 직접 입력하세요.{% endif %}</div>
+    <div>검토</div><div>{{ p.reviewed_by or '-' }} {{ p.reviewed_at or '' }}</div>
+    {% if version %}<div>결과 버전</div><div><a href="{{ url_for('rules.versions_page', tax_year=version.tax_year) }}">{{ version.label }}</a> {{ m.vstatus(version.status) }}</div>{% endif %}
+    {% if p.note %}<div>메모</div><div>{{ p.note }}</div>{% endif %}
+  </div>
+</div>
+
+<form method="post" action="{{ url_for('proposals.save', pid=p.id) }}">{{ m.csrf() }}
+<div class="panel">
+  <h2 style="margin-top:0">파라미터 변경(현재 값 → 제안 값)</h2>
+  <table>
+    <tr><th>반영</th><th>룰.파라미터</th><th>현재 값</th><th>제안 값</th><th>근거(조문·공포번호)</th><th>근거 URL</th><th>확인</th></tr>
+    {% for d in p.diff_obj %}{% set i = loop.index0 %}
+    <tr>
+      <td><input type="checkbox" name="include_{{ i }}" value="1" {{ 'checked' if d.include }} {{ 'disabled' if not editable }}></td>
+      <td><b>{{ d.rule_id }}</b>.{{ d.param_key }}<div class="small muted">{{ d.rationale }}</div>
+        {% if d.origin == 'llm' %}<span class="badge ai">AI 제안(검증 필요)</span>{% elif d.origin == 'structured' %}<span class="badge info">원천 구조화 값</span>{% elif d.origin == 'admin' %}<span class="badge">관리자 입력</span>{% elif d.origin == 'template' %}<span class="badge warn">값 입력 필요</span>{% endif %}</td>
+      <td>{{ m.val(d.current) }}</td>
+      <td>{% if editable %}<input type="text" name="proposed_{{ i }}" value="{{ d.proposed|pretty if d.proposed is not none else '' }}" style="width:220px">{% else %}{{ m.val(d.proposed) }}{% endif %}</td>
+      <td>{% if editable %}<input type="text" name="source_ref_{{ i }}" value="{{ d.source_ref or '' }}" style="width:180px">{% else %}{{ d.source_ref }}{% endif %}{% if d.promulgation_no %}<div class="small muted">{{ d.promulgation_no }}</div>{% endif %}</td>
+      <td>{% if editable %}<input type="text" name="source_url_{{ i }}" value="{{ d.source_url or '' }}" style="width:160px" placeholder="https://www.law.go.kr/...">{% else %}{{ d.source_url }}{% endif %}</td>
+      <td><label><input type="checkbox" name="checked_{{ i }}" value="1" {{ 'checked' if d.checked }} {{ 'disabled' if not editable }}> 원문 대조 확인</label></td>
+    </tr>{% endfor %}
+  </table>
+  <p class="muted small">값은 JSON으로 입력합니다(예: 1500000, 0.15, {"INS": 144000}). 반영하는 항목은 모두 '확인' 체크와 근거가 있어야 승인됩니다. 승인된 값은 샘플값이 아닌 검증값으로 기록됩니다.</p>
+</div>
+
+{% set last = p.runs[0] if p.runs else none %}
+{% if last %}
+<div class="panel">
+  <h2 style="margin-top:0">최근 회귀 테스트 {% if last.status == 'passed' %}<span class="badge ok">통과</span>{% else %}<span class="badge err">실패</span>{% endif %}
+    <span class="muted small">전체 {{ last.total }} · 통과 {{ last.passed }} · 실패 {{ last.failed }} · 의도된 변경 {{ last.accepted }} · {{ last.finished_at }}</span></h2>
+  {% if last.failures_obj %}
+  <table><tr><th>기대 결과 갱신</th><th>케이스</th><th>기대</th><th>실제</th></tr>
+  {% for f in last.failures_obj %}
+    <tr><td>{% if f.kind != 'spec' %}<label><input type="checkbox" name="expected" value="{{ f.key }}" {{ 'checked' if f.key in p.expected_obj or f.accepted }} {{ 'disabled' if not editable }}> 의도된 변경</label>{% else %}<span class="badge err">형식 오류</span>{% endif %}</td>
+    <td><b>{{ f.key }}</b><div class="small muted">{{ f.name or '' }}</div></td>
+    <td class="mono small">{{ f.expected|pretty }}</td><td class="mono small">{{ f.actual|pretty }}</td></tr>
+  {% endfor %}</table>
+  <p class="muted small">결과가 바뀐 케이스가 이번 개정으로 <b>의도된 변경</b>이면 체크 후 다시 승인하세요. 반영 후 해당 케이스의 기대 결과가 새 결과로 갱신됩니다.</p>
+  {% endif %}
+</div>
+{% endif %}
+
+{% if editable %}
+<div class="row">
+  <button class="btn" name="action" value="save">저장</button>
+  <button class="btn primary" name="action" value="approve">승인 → 회귀 테스트 → 반영</button>
+</div>
+{% endif %}
+</form>
+{% if editable %}
+<form method="post" action="{{ url_for('proposals.reject', pid=p.id) }}" class="row" style="margin-top:14px">{{ m.csrf() }}
+  <input type="text" name="note" placeholder="반려 사유" style="width:300px"><button class="btn danger">반려</button></form>
+{% endif %}
+{% endblock %}

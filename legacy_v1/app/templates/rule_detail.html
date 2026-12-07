@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m with context %}
+{% block content %}
+<p><a href="{{ url_for('rules.index') }}">← 기준 DB</a></p>
+<h1>{{ r.rule_id }} v{{ r.version }} — {{ r.item_name }} {{ m.sample_badge(r) }}</h1>
+<div class="toolbar"><a class="btn btn-sm" href="{{ url_for('rules.versions', rule_id=r.rule_id) }}">버전 이력·롤백 ({{ versions|length }})</a>
+  <span class="small muted">상태 {{ r.status }} · 출처 {{ r.origin }} · 생성 {{ r.created_at }} · 승인 {{ r.approver or '-' }} {{ r.approved_at or '' }} · 검증 {{ r.verified_at or '미검증' }}</span></div>
+
+{% set fv = form %}
+<form method="post" class="card">{{ m.csrf() }}
+  <b>수정(저장 시 새 버전 생성)</b>
+  <div class="grid">
+    <div><label class="f">항목명</label><input type="text" name="item_name" style="width:100%" value="{{ fv.item_name if fv else r.item_name }}"></div>
+    <div><label class="f">적용 귀속연도</label><input type="number" name="tax_year" value="{{ fv.tax_year if fv else r.tax_year }}"></div>
+    <div><label class="f">시행일</label><input type="date" name="effective_date" value="{{ fv.effective_date if fv else (r.effective_date or '') }}"></div>
+    <div><label class="f">반영 방식</label><select name="apply_mode">
+      <option value="auto" {{ 'selected' if (fv.apply_mode if fv else r.apply_mode) == 'auto' }}>자동</option>
+      <option value="admin_approval" {{ 'selected' if (fv.apply_mode if fv else r.apply_mode) == 'admin_approval' }}>관리자 승인</option></select></div>
+  </div>
+  <label class="f">근거 출처(법령 조문·고시·국세청 안내)</label><input type="text" name="source_ref" style="width:100%" value="{{ fv.source_ref if fv else (r.source_ref or '') }}">
+  <label class="f">근거 URL</label><input type="text" name="source_url" style="width:100%" value="{{ fv.source_url if fv else (r.source_url or '') }}">
+  <label class="f">대상 조건(JSON)</label><textarea name="target_condition" rows="3">{{ fv.target_condition if fv else (r.target_condition|pretty_json) }}</textarea>
+  <label class="f">산식·한도(JSON) <span class="muted small">유형: {{ formula_types.keys()|join(', ') }} · 값이 비어 있으면 null</span></label>
+  <textarea name="formula" rows="10">{{ fv.formula if fv else (r.formula|pretty_json) }}</textarea>
+  <label class="f">영향 룰 추천 키워드(쉼표 구분)</label><input type="text" name="keywords" style="width:100%" value="{{ fv.keywords if fv else (r.keywords|join(', ')) }}">
+  <div style="margin-top:10px">
+    <label><input type="checkbox" name="needs_interpretation" {{ 'checked' if (fv.needs_interpretation if fv else r.needs_interpretation) }}> 법령 해석 필요(자동 수정 제외)</label>&nbsp;
+    <label><input type="checkbox" name="is_sample" {{ 'checked' if (fv.is_sample if fv else r.is_sample) }}> 샘플값(검증 필요)</label>&nbsp;
+    <label><input type="checkbox" name="verified"> <b>검증 완료</b> — 근거 출처로 수치를 확인함(샘플 표시 해제, 근거 URL 필수)</label>
+  </div>
+  <label class="f">변경 사유</label><input type="text" name="change_note" style="width:100%" value="{{ fv.change_note if fv else '' }}">
+  <div style="margin-top:12px"><button class="btn btn-pri">새 버전으로 저장</button></div>
+</form>
+{% endblock %}

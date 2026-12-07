@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "룰 변경안 diff (LLM 출력 검증용)",
+  "type": "array",
+  "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["rule_id", "param_key", "proposed", "source_ref", "rationale"],
+    "properties": {
+      "rule_id": {"type": "string", "pattern": "^YE-[0-9]{2}$"},
+      "param_key": {"type": "string"},
+      "proposed": {},
+      "source_ref": {"type": "string"},
+      "rationale": {"type": "string", "maxLength": 500}
+    }
+  }
+}

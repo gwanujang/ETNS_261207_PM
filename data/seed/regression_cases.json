@@ -1,0 +1,66 @@
+{
+  "_comment": "룰별 골든 케이스(가상 데이터). 기대 결과는 초기화 시 시드 기준 버전으로 계산해 고정한다. 주민번호는 형식만 맞춘 가상 값.",
+  "tax_year": 2026,
+  "base_employee": {"client_code": "C900", "emp_no": "T001", "name": "가상직원", "rrn": "800101-1000001", "tax_year": 2026},
+  "cases": [
+    {"key": "YE01-income", "rule_id": "YE-01", "name": "부모 소득 기준 초과/미만",
+     "data": {"dependents": [
+       {"emp_no": "T001", "relation": "1", "rrn": "500101-1000002", "income": 1200000, "basic": "Y"},
+       {"emp_no": "T001", "relation": "1", "rrn": "520101-2000003", "income": 800000, "basic": "Y"}]}},
+    {"key": "YE02-wage", "rule_id": "YE-02", "name": "자녀 근로소득 총급여 초과",
+     "data": {"dependents": [
+       {"emp_no": "T001", "relation": "4", "rrn": "100101-3000004", "wage": 6000000, "basic": "Y"},
+       {"emp_no": "T001", "relation": "4", "rrn": "120101-4000005", "wage": 4000000, "basic": "Y"}]}},
+    {"key": "YE03-age", "rule_id": "YE-03", "name": "연령요건(장애인 예외 포함)",
+     "data": {"dependents": [
+       {"emp_no": "T001", "relation": "4", "rrn": "000101-3000006", "basic": "Y"},
+       {"emp_no": "T001", "relation": "4", "rrn": "000201-3000007", "basic": "Y", "disabled": "Y"},
+       {"emp_no": "T001", "relation": "1", "rrn": "710101-1000008", "basic": "Y"}]}},
+    {"key": "YE04-relation", "rule_id": "YE-04", "name": "관계코드·동거요건",
+     "data": {"dependents": [
+       {"emp_no": "T001", "relation": "9", "rrn": "900101-2000009", "basic": "Y"},
+       {"emp_no": "T001", "relation": "6", "rrn": "110101-4000010", "basic": "Y", "cohabit": "N"}]}},
+    {"key": "YE05-duplicate", "rule_id": "YE-05", "name": "두 근로자 중복 기본공제",
+     "data": {"dependents": [
+       {"emp_no": "T001", "relation": "1", "rrn": "550101-2000011", "basic": "Y", "income": 0},
+       {"emp_no": "T002", "relation": "2", "rrn": "550101-2000011", "basic": "Y", "income": 0}]}},
+    {"key": "YE06-target", "rule_id": "YE-06", "name": "소득요건 미충족 가족의 교육비(의료비는 허용)",
+     "data": {"employees": [{"client_code": "C900", "emp_no": "T001", "rrn": "800101-1000001", "tax_year": 2026}],
+              "dependents": [{"emp_no": "T001", "relation": "1", "rrn": "500101-1000002", "income": 3000000, "basic": "N"}],
+              "deductions": [
+                {"emp_no": "T001", "item": "EDU", "target_rrn": "500101-1000002", "base": 1000000, "rate": 0.15, "amount": 150000},
+                {"emp_no": "T001", "item": "MED", "target_rrn": "500101-1000002", "base": 1000000, "rate": 0.15, "amount": 150000}]}},
+    {"key": "YE07-additional", "rule_id": "YE-07", "name": "경로우대 연령 미달, 부녀자·한부모 동시",
+     "data": {"dependents": [
+       {"emp_no": "T001", "relation": "1", "rrn": "610101-1000012", "basic": "Y", "senior": "Y"},
+       {"emp_no": "T001", "relation": "0", "rrn": "800101-2000013", "basic": "Y", "woman": "Y", "single_parent": "Y"}]}},
+    {"key": "YE08-prior-year", "rule_id": "YE-08", "name": "직전 연도 기준값 잔존",
+     "data": {"deductions": [
+       {"emp_no": "T001", "item": "INS", "base": 1000000, "rate": 0.12, "amount": 120000, "applied_cap": 120000, "applied_year": 2025}]}},
+    {"key": "YE09-cap", "rule_id": "YE-09", "name": "보험료 한도 초과",
+     "data": {"deductions": [
+       {"emp_no": "T001", "item": "INS", "base": 2000000, "rate": 0.12, "amount": 200000}]}},
+    {"key": "YE10-rate", "rule_id": "YE-10", "name": "공제율 산식 불일치",
+     "data": {"deductions": [
+       {"emp_no": "T001", "item": "MED", "base": 1000000, "rate": 0.15, "amount": 140000},
+       {"emp_no": "T001", "item": "EDU", "base": 1000000, "rate": 0.12, "amount": 150000}]}},
+    {"key": "YE11-sum", "rule_id": "YE-11", "name": "세액공제 합계 불일치",
+     "data": {"deductions": [
+       {"emp_no": "T001", "item": "MED", "base": 1000000, "rate": 0.15, "amount": 150000},
+       {"emp_no": "T001", "item": "CARD", "base": 1000000, "rate": 0.15, "amount": 150000}],
+              "results": [{"emp_no": "T001", "gross": 50000000, "earned_deduction": 12000000, "personal_total": 1500000,
+                           "income_ded_total": 13650000, "credit_total": 160000}]}},
+    {"key": "YE12-tax", "rule_id": "YE-12", "name": "결정·차감 세액 산식",
+     "data": {"results": [{"emp_no": "T001", "gross": 50000000, "income_ded_total": 13650000, "tax_base": 36350000,
+                           "calc_tax": 3000000, "credit_total": 500000, "decided_tax": 2600000,
+                           "prepaid_tax": 2000000, "settle_tax": 600000}]}},
+    {"key": "YE13-format", "rule_id": "YE-13", "name": "주민번호·숫자 형식",
+     "data": {"employees": [{"client_code": "C900", "emp_no": "T001", "rrn": "12345", "tax_year": 2026}],
+              "results": [{"emp_no": "T001", "gross": "1,000,000"}]}},
+    {"key": "YE14-yoy", "rule_id": "YE-14", "name": "전년 대비 결정세액 급변",
+     "data": {"results": [{"emp_no": "T001", "gross": 50000000, "decided_tax": 500000}],
+              "prior": [{"emp_no": "T001", "gross": 48000000, "decided_tax": 100000}]}},
+    {"key": "YE15-year", "rule_id": "YE-15", "name": "귀속연도 불일치",
+     "data": {"employees": [{"client_code": "C900", "emp_no": "T001", "rrn": "800101-1000001", "tax_year": 2025}]}}
+  ]
+}

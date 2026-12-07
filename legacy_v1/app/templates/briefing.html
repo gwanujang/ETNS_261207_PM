@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m with context %}
+{% block content %}
+<h1>아침 브리핑 <span class="muted small">{{ day }}</span></h1>
+<div class="toolbar">
+  <form class="inline" method="post" action="{{ url_for('briefing.run_now') }}">{{ m.csrf() }}<button class="btn btn-pri">지금 수집</button></form>
+  <a class="btn" href="{{ url_for('briefing.manual') }}">수동 등록</a>
+  <a class="btn" href="{{ url_for('briefing.sources') }}">출처 관리</a>
+  <span class="muted small">반영 방식: <b>{{ '자동 반영 후 알림' if settings.rule_apply_mode == 'auto_notify' else '관리자 승인제' }}</b>
+    · {{ '샘플 데이터 모드' if settings.sample_mode else '실제 출처 수집' }} · 브리핑 시각 {{ settings.briefing_time }}</span>
+  <span style="margin-left:auto" class="small">이전 브리핑:
+    <select onchange="location.href='{{ url_for('briefing.index') }}/'+this.value">
+      {% for d in days %}<option value="{{ d }}" {{ 'selected' if d == day }}>{{ d }}</option>{% endfor %}
+      {% if day not in days %}<option selected>{{ day }}</option>{% endif %}
+    </select></span>
+</div>
+
+{% if not b %}
+  <div class="card"><b>{{ day }} 브리핑이 아직 없습니다.</b> <span class="muted">[지금 수집]을 누르거나 지정 시각 자동 수집을 기다리세요.</span></div>
+{% else %}
+  <div class="card">
+    {% if b.confirmed_count == 0 %}<div class="stat">오늘 확정 변경 없음</div>
+    {% else %}<div class="stat" style="color:var(--ok)">확정 변경 {{ b.confirmed_count }}건</div>{% endif %}
+    <div class="small muted">후보·의결 {{ b.candidate_count }}건 · 감지 {{ b.detected_count }}건 · 수집 상태 {{ b.run_status }} · 생성 {{ b.generated_at }}</div>
+    <div class="small" style="margin-top:6px">※ '확정'은 공식 출처에서 공포일·시행일·적용 귀속연도가 모두 확인된 경우만이며, 확정 항목만 기준 DB에 반영됩니다. 뉴스만으로는 확정되지 않습니다.</div>
+  </div>
+  {{ m.briefing_group('확정 · 시행', b.payload.groups.confirmed, true) }}
+  {{ m.briefing_group('의결 (반영 안 함)', b.payload.groups.resolved, false) }}
+  {{ m.briefing_group('후보 (반영 안 함)', b.payload.groups.candidate, false) }}
+  {{ m.briefing_group('감지 (반영 안 함)', b.payload.groups.detected, false) }}
+{% endif %}
+
+{% if pending_rules %}
+<h2>룰 반영 승인 대기</h2>
+<table>
+  <tr><th>룰</th><th>항목명</th><th>귀속연도</th><th>근거</th><th></th></tr>
+  {% for r in pending_rules %}
+  <tr><td>{{ r.rule_id }} v{{ r.version }}</td><td>{{ r.item_name }}</td><td>{{ r.tax_year }}</td>
+      <td class="small">{{ r.source_ref }}</td>
+      <td><form class="inline" method="post" action="{{ url_for('rules.pending_action', row_id=r.id, action='approve') }}">{{ m.csrf() }}<button class="btn btn-pri btn-sm">승인</button></form>
+          <form class="inline" method="post" action="{{ url_for('rules.pending_action', row_id=r.id, action='reject') }}">{{ m.csrf() }}<button class="btn btn-sm btn-bad">반려</button></form></td></tr>
+  {% endfor %}
+</table>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m with context %}
+{% block content %}
+<p><a href="{{ url_for('briefing.index') }}">← 브리핑</a></p>
+<h1>출처 관리</h1>
+<div class="toolbar"><a class="btn btn-pri" href="{{ url_for('briefing.source_form') }}">출처 추가</a>
+  <span class="muted small">공식 출처(A: 법령·고시, B: 공식 보도·안내)만 '확정' 판정에 쓰입니다. 보조 출처(뉴스)는 C 등급 고정입니다.</span></div>
+<table>
+  <tr><th>이름</th><th>구분</th><th>신뢰 등급</th><th>수집기</th><th>URL</th><th>사용</th><th>최근 확인</th><th>상태</th><th></th></tr>
+  {% for s in rows %}
+  <tr><td>{{ s.name }}</td><td>{{ '공식' if s.category == 'official' else '보조' }}</td><td>{{ s.trust_grade }}</td><td>{{ s.collector_type }}</td>
+      <td class="small">{{ s.url or '-' }}</td><td>{{ '사용' if s.enabled else '중지' }}</td><td class="small">{{ s.last_checked_at or '-' }}</td>
+      <td class="small">{% if s.last_status == 'error' %}<span class="badge b-bad" title="{{ s.last_error }}">오류</span> {{ s.last_error }}{% elif s.last_status %}<span class="badge b-ok">정상</span>{% else %}-{% endif %}</td>
+      <td><a class="btn btn-sm" href="{{ url_for('briefing.source_form', sid=s.id) }}">수정</a>
+          <form class="inline" method="post" action="{{ url_for('briefing.source_toggle', sid=s.id) }}">{{ m.csrf() }}<button class="btn btn-sm">{{ '중지' if s.enabled else '사용' }}</button></form></td></tr>
+  {% endfor %}
+</table>
+{% endblock %}

@@ -1,0 +1,48 @@
+{% macro csrf() %}<input type="hidden" name="_csrf" value="{{ csrf_token() }}">{% endmacro %}
+
+{% macro stage_badge(stage) %}
+  {% set cls = {'confirmed':'b-ok','effective':'b-ok','resolved':'b-warn','candidate':'b-warn','detected':''}[stage] %}
+  <span class="badge {{ cls }}">{{ STAGE_LABEL[stage] }}</span>
+{% endmacro %}
+
+{% macro conf_badge(c) %}
+  <span class="badge {{ {'high':'b-bad','medium':'b-warn','low':''}[c] }}">신뢰도 {{ CONF_LABEL[c] }}</span>
+{% endmacro %}
+
+{% macro status_badge(s) %}
+  <span class="badge {{ {'pending':'b-pri','fixed':'b-ok','skipped':'','approved':'b-ok'}[s] }}">{{ STATUS_LABEL[s] }}</span>
+{% endmacro %}
+
+{% macro apply_badge(s) %}
+  {% set m = {'none':('-',''),'pending_value':('값 입력 필요','b-warn'),'pending_approval':('승인 대기','b-warn'),'applied':('반영됨','b-ok'),'rejected':('반려','b-bad')} %}
+  <span class="badge {{ m[s][1] }}">{{ m[s][0] }}</span>
+{% endmacro %}
+
+{% macro sample_badge(r) %}
+  {% if r.is_sample %}<span class="badge b-warn">샘플값(검증 필요)</span>{% else %}<span class="badge b-ok">검증됨</span>{% endif %}
+{% endmacro %}
+
+{% macro briefing_group(title, items, show_actions) %}
+  <h2>{{ title }} <span class="muted">({{ items|length }})</span></h2>
+  {% if not items %}<div class="muted card">해당 없음</div>{% endif %}
+  {% for it in items %}
+  <div class="card">
+    <div>{{ stage_badge(it.stage) }} <span class="badge">{{ it.source }} · 등급 {{ it.grade }}</span>
+      <a href="{{ url_for('briefing.item_detail', item_id=it.id) }}"><b>{{ it.title }}</b></a>
+      {% if it.stage in ('confirmed','effective') %} {{ apply_badge(it.apply_state) }}{% endif %}</div>
+    <div class="muted small" style="margin:6px 0">{{ it.summary }}</div>
+    <div class="small">판정 사유: {{ it.stage_reason }}
+      {% if it.promulgation_date or it.effective_date or it.tax_year %} · 공포 {{ it.promulgation_date or '-' }} · 시행 {{ it.effective_date or '-' }} · 귀속 {{ it.tax_year or '-' }}{% endif %}</div>
+    <div class="small" style="margin-top:6px">{{ '영향 룰' if it.stage in ('confirmed','effective') else '영향 예상 룰(미반영)' }}:
+      {% for im in it.impacts %}<a class="badge" href="{{ url_for('rules.detail', rule_id=im.rule_id) }}">{{ im.rule_id }}{% if im.resulting_rule_version %} → v{{ im.resulting_rule_version }}{% endif %}{% if im.suggested_by == 'llm' %} (LLM 추천){% endif %}</a> {% else %}<span class="muted">없음</span>{% endfor %}</div>
+    {% if show_actions and it.apply_state == 'pending_approval' %}
+      <div style="margin-top:8px">
+        <form class="inline" method="post" action="{{ url_for('briefing.approve', item_id=it.id) }}">{{ csrf() }}<button class="btn btn-pri btn-sm">룰 반영 승인</button></form>
+        <form class="inline" method="post" action="{{ url_for('briefing.reject', item_id=it.id) }}">{{ csrf() }}<button class="btn btn-sm btn-bad">반려</button></form>
+      </div>
+    {% elif show_actions and it.apply_state == 'pending_value' %}
+      <div style="margin-top:8px"><a class="btn btn-sm" href="{{ url_for('briefing.item_detail', item_id=it.id) }}">변경값 입력</a></div>
+    {% endif %}
+  </div>
+  {% endfor %}
+{% endmacro %}

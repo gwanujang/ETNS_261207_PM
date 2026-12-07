@@ -1,0 +1,16 @@
+{% extends "base.html" %}{% import "_m.html" as m with context %}
+{% block title %}회귀 테스트{% endblock %}
+{% block content %}
+<h1>회귀 테스트</h1>
+<p class="muted small">기준 새 버전은 ① 룰별 골든 케이스 ② 고정 샘플 문서 결과 해시 ③ 파라미터 형식·범위 검사를 모두 통과해야 활성화됩니다.</p>
+<h2>케이스</h2>
+<table><tr><th>케이스</th><th>종류</th><th>룰</th><th>귀속연도</th><th>기대 결과</th><th>갱신</th></tr>
+{% for c in cases %}<tr><td><b>{{ c.case_key }}</b> {{ c.name }}</td><td>{{ '룰 케이스' if c.kind == 'rule' else '고정 문서' }}</td><td>{{ c.rule_id or '-' }}</td><td>{{ c.tax_year }}</td>
+<td class="mono small" style="max-width:420px;word-break:break-all">{{ c.expected }}</td><td class="small">{{ c.updated_at }}</td></tr>{% endfor %}</table>
+<h2>최근 실행</h2>
+<table><tr><th>시각</th><th>후보 버전</th><th>결과</th><th>전체</th><th>통과</th><th>실패</th><th>의도된 변경</th><th>상세</th></tr>
+{% for r in runs %}<tr><td class="small">{{ r.finished_at }}</td><td>{{ r.label }}</td><td>{% if r.status == 'passed' %}<span class="badge ok">통과</span>{% else %}<span class="badge err">실패</span>{% endif %}</td>
+<td>{{ r.total }}</td><td>{{ r.passed }}</td><td>{{ r.failed }}</td><td>{{ r.accepted }}</td>
+<td>{% if r.failures_obj %}<details><summary>{{ r.failures_obj|length }}건</summary>{% for f in r.failures_obj %}<div class="mono small">{{ f.key }} {{ '(의도된 변경)' if f.accepted else '' }}: {{ f.actual|pretty }}</div>{% endfor %}</details>{% endif %}</td></tr>
+{% else %}<tr><td colspan="8" class="empty">없음</td></tr>{% endfor %}</table>
+{% endblock %}

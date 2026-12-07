@@ -1,0 +1,17 @@
+{
+  "_comment": "기준 파라미터 형식·범위 검증(회귀 테스트 ③). 값 자체가 아니라 허용 범위만 정의.",
+  "dep_income_limit": {"type": "number", "min": 0},
+  "dep_wage_only_limit": {"type": "number", "min": 0},
+  "age_child_max": {"type": "integer", "min": 0, "max": 120},
+  "age_parent_min": {"type": "integer", "min": 0, "max": 120},
+  "age_sibling_max": {"type": "integer", "min": 0, "max": 120},
+  "age_sibling_min": {"type": "integer", "min": 0, "max": 120},
+  "relation_codes": {"type": "object"},
+  "cohabit_required": {"type": "array"},
+  "deduction_target_policy": {"type": "object"},
+  "senior_age_min": {"type": "integer", "min": 0, "max": 120},
+  "caps": {"type": "map_number", "min": 0},
+  "rates": {"type": "map_number", "min": 0, "max": 1},
+  "yoy_threshold_tax": {"type": "number", "min": 0},
+  "yoy_threshold_gross": {"type": "number", "min": 0}
+}

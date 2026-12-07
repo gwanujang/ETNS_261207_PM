@@ -1,0 +1,15 @@
+{
+  "_comment": "모의 ESRM 요청 건(가상 데이터). 실제 ESRM 형식 확인 후 어댑터 매핑을 조정한다.",
+  "requests": [
+    {"request_no": "SR-2026-000101", "client_code": "C001", "client_name": "가나상사(가상)", "request_type": "연말정산 검수", "requested_at": "2026-11-02 09:10:00", "requester": "고객사 담당", "assignee": "담당자", "status": "진행중", "due_date": "2027-02-10"},
+    {"request_no": "SR-2026-000102", "client_code": "C001", "client_name": "가나상사(가상)", "request_type": "연말정산 재검수", "requested_at": "2026-11-15 14:00:00", "requester": "고객사 담당", "assignee": "담당자", "status": "접수", "due_date": "2027-02-20"},
+    {"request_no": "SR-2026-000103", "client_code": "C002", "client_name": "다라물산(가상)", "request_type": "연말정산 검수", "requested_at": "2026-11-05 10:20:00", "requester": "고객사 담당", "assignee": "담당자", "status": "진행중", "due_date": "2027-02-10"},
+    {"request_no": "SR-2026-000104", "client_code": "C002", "client_name": "다라물산(가상)", "request_type": "연말정산 검수", "requested_at": "2026-11-20 11:00:00", "requester": "고객사 담당", "assignee": "담당자", "status": "접수", "due_date": "2027-02-28"},
+    {"request_no": "SR-2026-000105", "client_code": "C003", "client_name": "마바테크(가상)", "request_type": "연말정산 검수", "requested_at": "2026-11-08 16:30:00", "requester": "고객사 담당", "assignee": "담당자", "status": "진행중", "due_date": "2027-02-15"},
+    {"request_no": "SR-2026-000106", "client_code": "C003", "client_name": "마바테크(가상)", "request_type": "연말정산 문의", "requested_at": "2026-11-25 09:45:00", "requester": "고객사 담당", "assignee": "담당자", "status": "접수", "due_date": "2027-01-31"},
+    {"request_no": "SR-2026-000107", "client_code": "C004", "client_name": "사아유통(가상)", "request_type": "연말정산 검수", "requested_at": "2026-12-01 13:00:00", "requester": "고객사 담당", "assignee": "담당자", "status": "접수", "due_date": "2027-02-20"},
+    {"request_no": "SR-2026-000108", "client_code": "C004", "client_name": "사아유통(가상)", "request_type": "연말정산 재검수", "requested_at": "2026-12-02 15:20:00", "requester": "고객사 담당", "assignee": "담당자", "status": "접수", "due_date": "2027-02-27"},
+    {"request_no": "SR-2025-000201", "client_code": "C001", "client_name": "가나상사(가상)", "request_type": "연말정산 검수", "requested_at": "2025-12-10 10:00:00", "requester": "고객사 담당", "assignee": "담당자", "status": "완료", "due_date": "2026-02-10"},
+    {"request_no": "SR-2025-000202", "client_code": "C002", "client_name": "다라물산(가상)", "request_type": "연말정산 검수", "requested_at": "2025-12-12 10:00:00", "requester": "고객사 담당", "assignee": "담당자", "status": "완료", "due_date": "2026-02-10"}
+  ]
+}

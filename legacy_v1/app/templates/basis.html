@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m with context %}
+{% block content %}
+<p><a href="{{ url_for('reviews.detail', run_id=run.id) }}">← 검수 리포트</a></p>
+<h1>근거 보기 <span class="muted small">#{{ f.seq }} {{ f.sheet }}!{{ f.cell }}</span></h1>
+<div class="card">
+  <table class="kv">
+    <tr><td>오류 유형</td><td>{{ TYPE_LABEL[f.check_type] }} ({{ f.error_code }})</td></tr>
+    <tr><td>설명</td><td>{{ f.description|mask }}</td></tr>
+    <tr><td>현재 값 → 제안 값</td><td>{{ (f.current_value or '(빈 값)')|mask }} → {{ (f.suggested_value if f.suggested_value is not none else '제안 없음')|mask }}</td></tr>
+    <tr><td>영향 금액</td><td>{{ f.impact_amount|won }}{% if f.impact_amount is not none %}원{% endif %}</td></tr>
+    <tr><td>신뢰도 / 상태</td><td>{{ m.conf_badge(f.confidence) }} {{ m.status_badge(f.status) }}</td></tr>
+    <tr><td>자동 수정 시 확인 사유</td><td>{{ reasons|join(', ') or '없음(자동 수정 가능)' }}</td></tr>
+  </table>
+</div>
+{% if rule %}
+<h2>근거 룰 {{ rule.rule_id }} v{{ rule.version }} — {{ rule.item_name }} {{ m.sample_badge(rule) }}</h2>
+<div class="card">
+  <table class="kv">
+    <tr><td>적용 귀속연도 / 시행일</td><td>{{ rule.tax_year }} / {{ rule.effective_date or '-' }}</td></tr>
+    <tr><td>근거 출처</td><td>{{ rule.source_ref or '-' }}</td></tr>
+    <tr><td>출처 링크</td><td>{% if rule.source_url %}<a href="{{ rule.source_url }}" target="_blank" rel="noopener">{{ rule.source_url }}</a>{% else %}-{% endif %}</td></tr>
+    <tr><td>대상 조건</td><td><pre>{{ rule.target_condition|pretty_json }}</pre></td></tr>
+    <tr><td>산식·한도</td><td><pre>{{ rule.formula|pretty_json }}</pre></td></tr>
+    <tr><td>법령 해석 필요</td><td>{{ '예' if rule.needs_interpretation else '아니오' }}</td></tr>
+    <tr><td>검증 시각</td><td>{{ rule.verified_at or '미검증' }}</td></tr>
+  </table>
+  <a class="btn btn-sm" href="{{ url_for('rules.versions', rule_id=rule.rule_id) }}">버전 이력</a>
+</div>
+{% else %}<div class="card muted">연결된 룰이 없는 점검 항목입니다(형식·누락·이상치 등). 수정안은 만들지 않습니다.</div>{% endif %}
+{% endblock %}

@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>감사 로그 <span class="muted small">(수정·삭제 불가, 최근 500건 표시)</span></h1>
+<form class="toolbar" method="get">
+  <select name="action"><option value="">전체 행위</option>{% for a in actions %}<option {{ 'selected' if f.action == a }}>{{ a }}</option>{% endfor %}</select>
+  <select name="target_type"><option value="">전체 대상</option>{% for t in targets %}<option {{ 'selected' if f.target_type == t }}>{{ t }}</option>{% endfor %}</select>
+  <input type="date" name="start" value="{{ f.start }}"> ~ <input type="date" name="end" value="{{ f.end }}">
+  <button class="btn btn-sm">조회</button>
+  <a class="btn btn-sm" href="{{ url_for('audit.export_csv', **f) }}">CSV 다운로드</a>
+</form>
+<table>
+  <tr><th>#</th><th>시각</th><th>행위자</th><th>행위</th><th>대상</th><th>결과</th><th>상세</th></tr>
+  {% for r in rows %}
+  <tr><td>{{ r.id }}</td><td class="small">{{ r.ts }}</td><td>{{ r.actor }}</td><td><span class="badge">{{ r.action }}</span></td>
+      <td class="small">{{ r.target_type or '' }} {{ r.target_id or '' }}</td>
+      <td>{% if r.result == 'ok' %}<span class="badge b-ok">ok</span>{% else %}<span class="badge b-bad">{{ r.result }}</span>{% endif %}</td>
+      <td class="small" style="max-width:520px;word-break:break-all">{{ (r.detail or '')|mask }}</td></tr>
+  {% else %}<tr><td colspan="7" class="muted">기록이 없습니다.</td></tr>{% endfor %}
+</table>
+{% endblock %}

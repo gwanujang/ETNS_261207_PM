@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m with context %}
+{% block content %}
+<p><a href="{{ url_for('rules.detail', rule_id=rule_id) }}">← {{ rule_id }} 상세</a></p>
+<h1>{{ rule_id }} 버전 이력</h1>
+<p class="muted small">룰은 덮어쓰지 않습니다. 롤백은 선택한 버전 내용을 복제해 새 버전으로 활성화하며 이력은 그대로 남습니다.</p>
+{% for v, diff in versions %}
+<div class="card">
+  <div class="toolbar" style="margin-bottom:6px">
+    <b>v{{ v.version }}</b> <span class="badge {{ 'b-ok' if v.status == 'active' }}">{{ {'active':'활성','superseded':'이전','pending_approval':'승인 대기','draft':'반려'}[v.status] }}</span>
+    {{ m.sample_badge(v) }} <span class="small">귀속 {{ v.tax_year }} · 시행 {{ v.effective_date or '-' }} · {{ v.origin }} · {{ v.created_at }} · 승인 {{ v.approver or '-' }}</span>
+    <span class="small muted">{{ v.change_note }}</span>
+    {% if v.status != 'active' %}
+    <form class="inline" method="post" action="{{ url_for('rules.rollback', rule_id=rule_id, version=v.version) }}" style="margin-left:auto">{{ m.csrf() }}
+      <button class="btn btn-sm" onclick="return confirm('v{{ v.version }} 내용으로 롤백할까요? 새 버전이 만들어집니다.')">이 버전으로 롤백</button></form>
+    {% endif %}
+  </div>
+  {% if diff %}
+  <table><tr><th>변경 필드</th><th>이전</th><th>이후</th></tr>
+    {% for k, a, b in diff %}<tr><td>{{ k }}</td><td><pre>{{ a }}</pre></td><td><pre>{{ b }}</pre></td></tr>{% endfor %}</table>
+  {% else %}<details><summary class="small">산식 보기</summary><pre>{{ v.formula|pretty_json }}</pre></details>{% endif %}
+</div>
+{% endfor %}
+{% endblock %}

@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+data/app.db*
+data/.secret_key
+data/.pii_hmac_key
+storage/
+.claude/settings.local.json
+.env

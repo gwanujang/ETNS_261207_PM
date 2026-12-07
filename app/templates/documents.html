@@ -1,0 +1,51 @@
+{% extends "base.html" %}{% import "_m.html" as m with context %}
+{% block title %}내 문서{% endblock %}
+{% block content %}
+<div class="row"><h1>내 문서</h1><span class="spacer"></span>
+  <span class="small muted">ESRM 전송 대기 {{ outbox.get('pending', 0) }} · 완료 {{ outbox.get('sent', 0) }}{% if outbox.get('failed') %} · <b style="color:var(--err)">실패 {{ outbox.get('failed') }}</b>{% endif %}</span>
+  {% if outbox.get('failed') %}<form class="inline" method="post" action="{{ url_for('esrm.retry') }}">{{ m.csrf() }}<button class="btn small">실패 건 재전송</button></form>{% endif %}
+  <a class="btn small" href="{{ url_for('esrm.history_csv', request_no=f.q, client_code=f.client_code) }}">ESRM 기록 CSV</a>
+</div>
+<p class="muted small" style="margin-top:-10px">문서를 누르면 작업 화면이 열립니다. ESRM에는 검수·수정의 메타데이터만 기록됩니다(개인정보 제외, 현재 모의 테이블).</p>
+
+<form class="row panel" method="get" style="gap:8px">
+  <input type="text" name="q" value="{{ f.q }}" placeholder="ESRM 요청 번호 또는 파일명" style="min-width:240px">
+  <select name="client_code"><option value="">전체 고객사</option>{% for c, n in clients %}<option value="{{ c }}" {{ 'selected' if f.client_code == c }}>{{ n }} ({{ c }})</option>{% endfor %}</select>
+  <select name="tax_year"><option value="">전체 귀속연도</option>{% for y in years %}<option value="{{ y }}" {{ 'selected' if f.tax_year == y|string }}>{{ y }} 귀속</option>{% endfor %}</select>
+  <button class="btn primary">검색</button> <a class="btn" href="{{ url_for('work.my_documents') }}">초기화</a>
+</form>
+
+<table>
+  <thead><tr><th>문서</th><th>ESRM 요청</th><th>고객사</th><th>귀속</th><th>남은 항목(①/②)</th><th>수정본</th><th>올린 날</th><th>ESRM 기록</th></tr></thead>
+  <tbody>
+  {% for d in docs %}
+  <tr>
+    <td><a href="{{ url_for('work.doc', doc_id=d.id) }}"><b>{{ d.original_name }}</b></a></td>
+    <td class="mono">{{ d.esrm_request_no }}</td>
+    <td>{{ d.client_name or d.client_code }}</td>
+    <td>{{ d.tax_year }}</td>
+    <td>{% if d.open_count is none %}<span class="badge">열어서 확인</span>{% elif d.open_count %}<span class="badge err">{{ d.open_count }}</span> <span class="small muted">{{ d.stage1 }} / {{ d.stage2 }}</span>{% else %}<span class="badge ok">없음</span>{% endif %}</td>
+    <td>{% if d.revision_no %}{{ d.revision_no }}판{% else %}<span class="muted">원본</span>{% endif %}</td>
+    <td class="small">{{ (d.uploaded_at or '')[:16] }}</td>
+    <td>
+      {% set evs = events.get(d.esrm_request_no, []) %}
+      {% if evs %}
+      <details><summary class="small">{{ evs|length }}건</summary>
+        <div class="timeline" style="min-width:320px">
+        {% for e in evs[:30] %}
+          <div class="small"><span class="mono">{{ e.created_at[:16] }}</span> <b>{{ EVENT_TYPES.get(e.event_type, e.event_type) }}</b>
+            {% if e.status == 'sent' %}<span class="badge ok">전송</span>{% elif e.status == 'pending' %}<span class="badge info">대기</span>{% elif e.status == 'failed' %}<span class="badge err">실패 {{ e.attempts }}회</span>{% else %}<span class="badge err">거부</span>{% endif %}
+            {% set p = e.payload_obj %}{% set KL = {'findings':'오류','fixed':'수정','auto_fixed':'자동 수정','added':'새 오류','removed':'해소','changed':'변경','pending':'대기','employees':'직원'} %}{% set ML = {'confirm':'확인 후 수정','auto':'자동 수정','revert':'되돌리기','bulk':'일괄 수정'} %}{% if p.counts %} · {% for k, v in p.counts.items() %}{{ KL.get(k, k) }} {{ v }}{% if not loop.last %}, {% endif %}{% endfor %}{% endif %}{% if p.method %} · {{ ML.get(p.method, p.method) }}{% endif %}{% if p.ruleset_version %} · 기준 {{ p.ruleset_version }}{% endif %}
+          </div>
+        {% endfor %}
+        </div>
+      </details>
+      {% else %}<span class="muted small">-</span>{% endif %}
+    </td>
+  </tr>
+  {% else %}
+  <tr><td colspan="8" class="empty">조건에 맞는 문서가 없습니다. <a href="{{ url_for('work.start') }}">작업 시작</a>에서 엑셀을 올려 보세요.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endblock %}
