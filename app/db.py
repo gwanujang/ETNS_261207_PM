@@ -99,7 +99,13 @@ CREATE OR REPLACE TRIGGER params_immutable BEFORE UPDATE OR DELETE ON rule_param
 
 def init_schema(conn) -> None:
     if isinstance(conn, PgConnection):
-        conn.executescript(pg_schema_sql())
+        # Supabase 스키마는 마이그레이션(supabase/migrations)이 관리한다. 테이블이 이미 있으면 건드리지 않고,
+        # 빈 DB(테스트용 스키마 등)일 때만 만든다. 여러 서버가 동시에 시작해도 겹치지 않게 잠금.
+        if conn.execute("SELECT to_regclass('users') IS NOT NULL").fetchone()[0]:
+            return
+        conn.raw.execute("SELECT pg_advisory_xact_lock(726101)")
+        if not conn.execute("SELECT to_regclass('users') IS NOT NULL").fetchone()[0]:
+            conn.executescript(pg_schema_sql())
     else:
         conn.executescript(SCHEMA_PATH.read_text(encoding="utf-8"))
     conn.commit()
