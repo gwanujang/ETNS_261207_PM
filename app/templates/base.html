@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{% block title %}페이롤 자동화{% endblock %} · etners 페이롤 자동화</title>
+<title>{% block title %}원페이지랩{% endblock %} · etners 원페이지랩(1 page Lab)</title>
 <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 {% block head %}{% endblock %}
 </head>
@@ -11,7 +11,7 @@
 {% set ep = request.endpoint or '' %}
 {% if current_user %}
 <header class="top">
-  <a class="logo" href="{{ url_for('work.start') }}"><span class="word">etners</span><span class="sub">페이롤 자동화</span></a>
+  <a class="logo" href="{{ url_for('work.start') }}"><span class="word">etners</span><span class="sub">원페이지랩</span></a>
   <nav>
     <a href="{{ url_for('work.start') }}" class="{{ 'active' if ep in ('work.start', 'work.doc') }}">작업</a>
     <a href="{{ url_for('work.my_documents') }}" class="{{ 'active' if ep == 'work.my_documents' }}">내 문서</a>
