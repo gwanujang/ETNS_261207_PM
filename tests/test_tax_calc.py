@@ -149,3 +149,37 @@ def test_new_rule_counts_as_changed_for_reinspection(conn):
                                               [{"rule_id": "YE-20", "param_key": k, "value": v} for k, v in params.items()])
     assert changed == ["YE-20"]
     assert versions.changed_rules_between(conn, old_id, new_id) == ["YE-20"]
+
+
+def test_demo_amendment_flow_and_reset(admin, conn):
+    """시연용 가상 개정: 수집 → 귀속연도 확인 → 변경안 → 회귀 차단 → 의도된 변경 표시 → 반영 → 초기화 → 다시 수집."""
+    import json
+    from scripts.reset_demo_amendment import reset
+
+    def run_once():
+        admin.post("/amendments/collect", data={"_csrf": admin.tok})
+        it = conn.execute("SELECT id, stage, hold_reason FROM amendment_items WHERE item_key='SAMPLE-2215000'").fetchone()
+        assert it and it["stage"] == "passed" and "귀속연도" in it["hold_reason"]
+        admin.post(f"/amendments/{it['id']}/tax-year", data={"_csrf": admin.tok, "tax_year": "2026"})
+        p = conn.execute("SELECT id, diff FROM rule_change_proposals WHERE item_id=?", (it["id"],)).fetchone()
+        diff = json.loads(p["diff"])
+        form = {"_csrf": admin.tok, "action": "approve"}
+        for i, d in enumerate(diff):
+            form[f"proposed_{i}"] = json.dumps(d["proposed"]) if d["proposed"] is not None else ""
+            form[f"source_ref_{i}"] = d["source_ref"]
+            if d["include"]:
+                form[f"include_{i}"] = form[f"checked_{i}"] = "1"
+        admin.post(f"/proposals/{p['id']}/save", data=form)
+        assert conn.execute("SELECT status FROM rule_change_proposals WHERE id=?", (p["id"],)).fetchone()[0] == "blocked"
+        run = conn.execute("SELECT failures FROM regression_runs WHERE proposal_id=? ORDER BY id DESC", (p["id"],)).fetchone()
+        form["expected"] = [f["key"] for f in json.loads(run["failures"]) if not f["accepted"]]
+        admin.post(f"/proposals/{p['id']}/save", data=form)
+        assert conn.execute("SELECT status FROM rule_change_proposals WHERE id=?", (p["id"],)).fetchone()[0] == "applied"
+        return versions.load_snapshot(conn, versions.active_version(conn, 2026)["id"])[0]["YE-20"]["child_credit_amounts"]
+
+    before = versions.load_snapshot(conn, versions.active_version(conn, 2026)["id"])[0]["YE-20"]["child_credit_amounts"]
+    assert run_once() == {"1": 300000, "2": 650000}
+    assert reset(conn)
+    conn.commit()
+    assert versions.load_snapshot(conn, versions.active_version(conn, 2026)["id"])[0]["YE-20"]["child_credit_amounts"] == before
+    assert run_once() == {"1": 300000, "2": 650000}       # 초기화 후 같은 시연을 다시 할 수 있다
