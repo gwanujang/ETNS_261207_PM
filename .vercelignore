@@ -14,3 +14,5 @@ PRD_v2.0.md
 .env*
 .vercel
 deploy/.admin_password
+deploy/.supabase_db_password
+supabase

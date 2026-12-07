@@ -7,7 +7,8 @@ from openpyxl.styles import Font, PatternFill
 from app.db import dumps, loads, now_str, one, rows
 from app.services import audit, esrm_service
 from app.services.inspection.document import to_number
-from config.settings import STORAGE_DIR, from_rel, load_config, to_rel
+from app.db import register_file, storage_path
+from config.settings import STORAGE_DIR, load_config, to_rel
 
 METHOD_KO = {"confirm": "확인 후 수정", "bulk": "일괄 승인", "auto": "자동 수정", "manual_edited": "직접 수정",
              "revert": "되돌리기"}
@@ -19,7 +20,7 @@ class FixError(Exception):
 
 def current_file(conn, document):
     rev = one(conn, "SELECT * FROM revisions WHERE document_id=? ORDER BY version_no DESC LIMIT 1", (document["id"],))
-    return (from_rel(rev["file_path"]) if rev else from_rel(document["stored_path"])), (rev["version_no"] if rev else 1)
+    return (storage_path(rev["file_path"]) if rev else storage_path(document["stored_path"])), (rev["version_no"] if rev else 1)
 
 
 def _coerce(value):
@@ -57,6 +58,7 @@ def _new_revision(conn, document, version_no, actor):
     path = folder / f"{_safe(orig)}_v{version_no}.xlsx"
     cur = conn.execute("INSERT INTO revisions(document_id, version_no, file_path, created_at, created_by) VALUES (?,?,?,?,?)",
                        (document["id"], version_no, to_rel(path), now_str(), actor))
+    register_file(path)
     return cur.lastrowid, path
 
 

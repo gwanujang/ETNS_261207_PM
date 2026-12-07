@@ -1,4 +1,10 @@
 import sqlite3
+
+try:
+    import psycopg
+    DB_ERRORS = (sqlite3.DatabaseError, psycopg.DatabaseError)
+except ImportError:
+    DB_ERRORS = (sqlite3.DatabaseError,)
 from datetime import date, datetime, timedelta
 
 import pytest
@@ -114,15 +120,16 @@ def test_privacy_masking():
 def test_audit_append_only(conn):
     from app.services import audit
     audit.log(conn, "t", "X", "test", 1, commit=True)
-    with pytest.raises(sqlite3.DatabaseError):
+    with pytest.raises(DB_ERRORS):
         conn.execute("UPDATE audit_logs SET actor='y'")
-    with pytest.raises(sqlite3.DatabaseError):
+    conn.rollback()
+    with pytest.raises(DB_ERRORS):
         conn.execute("DELETE FROM audit_logs")
 
 
 def test_active_params_immutable(conn):
     v = versions.active_version(conn, 2026)
-    with pytest.raises(sqlite3.DatabaseError):
+    with pytest.raises(DB_ERRORS):
         conn.execute("UPDATE rule_params SET value='1' WHERE rule_set_version_id=?", (v["id"],))
 
 

@@ -82,6 +82,10 @@ def _merge(conn, e):
         sets.append("structured_changes=?")
         args.append(dumps(f["structured_changes"]))
     if f.get("history_only"):
+        # 이력용 항목은 기존 요약을 유지(SQLite는 같은 칸 중복 대입 시 마지막 것만 적용 → Postgres용으로 명시)
+        if "summary=?" in sets:
+            i = sets.index("summary=?")
+            del sets[i], args[i]
         sets.append("summary=COALESCE(summary,'')")
     if sets:
         conn.execute(f"UPDATE amendment_items SET {', '.join(sets)}, updated_at=? WHERE id=?", (*args, ts, it["id"]))

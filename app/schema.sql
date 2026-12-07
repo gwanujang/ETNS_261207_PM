@@ -416,3 +416,10 @@ CREATE TABLE IF NOT EXISTS user_prefs (
     value TEXT,
     PRIMARY KEY (user_id, key)
 );
+
+-- 저장 파일(원본·수정본 엑셀) 사본: Postgres(Supabase) 모드에서 서버 디스크가 지워져도 되살리기 위함
+CREATE TABLE IF NOT EXISTS file_blobs (
+    path TEXT PRIMARY KEY,
+    data BLOB NOT NULL,
+    updated_at TEXT NOT NULL
+);

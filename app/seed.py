@@ -84,6 +84,9 @@ def init_database(db_path):
     conn = connect(db_path)
     try:
         init_schema(conn)
+        from app.db import PgConnection
+        if isinstance(conn, PgConnection) and conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]:
+            return   # 공유 DB(Supabase)는 이미 시드됨: 매 서버 시작마다 다시 돌리지 않는다
         seed_rules(conn)
         seed_params(conn)
         seed_users(conn)

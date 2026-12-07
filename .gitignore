@@ -15,3 +15,4 @@ deploy/.pii_hmac_key
 .vercel
 .env*
 deploy/.admin_password
+deploy/.supabase_db_password

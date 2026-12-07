@@ -1,8 +1,8 @@
 """Vercel 진입점.
 
 Vercel 함수는 /tmp 에만 쓸 수 있으므로 DB·업로드 파일을 /tmp/payroll 에 둔다.
-처음 뜰 때(콜드 스타트) deploy/demo_snapshot 의 시연 데이터를 복사해 시작한다.
-/tmp 는 서버가 다시 시작되면 지워지므로, 사이트에서 바꾼 내용은 오래 남지 않는다.
+DATABASE_URL 이 있으면 Supabase(Postgres)에 저장해 데이터가 계속 남는다(엑셀 파일도 DB의 file_blobs에 보관).
+없으면 처음 뜰 때 deploy/demo_snapshot 을 /tmp 로 복사해 시작하며, 서버가 다시 시작되면 처음 상태로 돌아간다.
 """
 import os
 import shutil
@@ -15,7 +15,8 @@ os.environ.setdefault("APP_DATA_ROOT", "/tmp/payroll")
 
 _root = Path(os.environ["APP_DATA_ROOT"])
 _snap = BASE / "deploy" / "demo_snapshot"
-if not (_root / "data" / "app.db").exists() and _snap.exists():
+# DATABASE_URL(Supabase)이 있으면 DB·엑셀 파일은 Supabase에 있다 → 스냅숏 복사 안 함
+if not os.environ.get("DATABASE_URL") and not (_root / "data" / "app.db").exists() and _snap.exists():
     shutil.copytree(_snap, _root, dirs_exist_ok=True)
 
 from app import create_app  # noqa: E402

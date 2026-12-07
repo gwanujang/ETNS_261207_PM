@@ -12,7 +12,7 @@ from app.services.fixing.safety import labels
 from app.services.inspection import engine, report_xlsx
 from app.services.inspection.document import TemplateError
 from app.services.ruleset import versions
-from config.settings import from_rel
+from app.db import storage_path
 
 bp = Blueprint("inspections", __name__, url_prefix="/inspections")
 
@@ -147,7 +147,7 @@ def download_revision(rev_id):
     if not rev:
         abort(404)
     stem = rev["original_name"].rsplit(".", 1)[0]
-    return _send(conn, from_rel(rev["file_path"]), f"{stem}_v{rev['version_no']}.xlsx", f"revision v{rev['version_no']}", rev["document_id"])
+    return _send(conn, storage_path(rev["file_path"]), f"{stem}_v{rev['version_no']}.xlsx", f"revision v{rev['version_no']}", rev["document_id"])
 
 
 @bp.route("/documents/<int:doc_id>/original")
@@ -156,4 +156,4 @@ def download_original(doc_id):
     d = one(conn, "SELECT * FROM documents WHERE id=?", (doc_id,))
     if not d:
         abort(404)
-    return _send(conn, from_rel(d["stored_path"]), d["original_name"], "original", doc_id)
+    return _send(conn, storage_path(d["stored_path"]), d["original_name"], "original", doc_id)

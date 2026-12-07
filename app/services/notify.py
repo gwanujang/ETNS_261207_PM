@@ -1,6 +1,4 @@
 """알림. Notifier 인터페이스 + 앱 내 알림 센터 구현(MVP)."""
-import sqlite3
-
 from app.db import now_str, rows
 
 
@@ -12,14 +10,11 @@ class Notifier:
 class InAppNotifier(Notifier):
     def send(self, conn, kind, title, body="", link=None, target_role="all", item_id=None, to_stage=None):
         """같은 (항목, 도착 단계)의 단계 알림은 한 번만 만든다(유니크 인덱스). 중복이면 None."""
-        try:
-            cur = conn.execute(
-                "INSERT INTO notifications(kind, item_id, to_stage, title, body, link, target_role, created_at) "
-                "VALUES (?,?,?,?,?,?,?,?)",
-                (kind, item_id, to_stage, title, body, link, target_role, now_str()))
-            return cur.lastrowid
-        except sqlite3.IntegrityError:
-            return None
+        cur = conn.execute(
+            "INSERT OR IGNORE INTO notifications(kind, item_id, to_stage, title, body, link, target_role, created_at) "
+            "VALUES (?,?,?,?,?,?,?,?)",
+            (kind, item_id, to_stage, title, body, link, target_role, now_str()))
+        return cur.lastrowid if cur.rowcount else None
 
 
 notifier: Notifier = InAppNotifier()

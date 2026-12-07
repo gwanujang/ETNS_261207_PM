@@ -6,6 +6,7 @@ from pathlib import Path
 from app.db import now_str, one
 from app.services import audit, esrm_service
 from app.services.inspection.document import TemplateError, parse_workbook
+from app.db import register_file
 from config.settings import MAX_UPLOAD_BYTES, STORAGE_DIR, to_rel
 
 
@@ -42,6 +43,7 @@ def save_upload(conn, filename, data: bytes, request_no, tax_year, actor):
         shutil.rmtree(folder.parent, ignore_errors=True)
         raise UploadError(f"엑셀 파일을 읽을 수 없습니다: {e}") from None
     conn.execute("UPDATE documents SET stored_path=? WHERE id=?", (to_rel(path), doc_id))
+    register_file(path)
     audit.log(conn, actor, "FILE_UPLOAD", "document", doc_id, {"request_no": request_no, "tax_year": int(tax_year), "sha256": sha[:12]})
     esrm_service.record(conn, request_no, "INSPECTION_REQUESTED",
                         {"document_ref": doc_id, "file_hash12": sha[:12], "tax_year": int(tax_year), "approver": actor},

@@ -1,3 +1,4 @@
+import os
 import re
 import shutil
 import sys
@@ -19,8 +20,18 @@ def env(tmp_path, monkeypatch):
     storage = BASE / "storage" / f"_test_{uuid.uuid4().hex[:8]}"
     for mod in (documents, fixer, esrm_adapter):
         monkeypatch.setattr(mod, "STORAGE_DIR", storage)
+    # TEST_DATABASE_URL 이 있으면 Postgres(Supabase)에서 테스트마다 임시 스키마를 만들어 돌린다
+    pg = os.environ.get("TEST_DATABASE_URL")
+    schema = f"test_{uuid.uuid4().hex[:10]}"
+    if pg:
+        monkeypatch.setenv("DATABASE_URL", pg)
+        monkeypatch.setenv("DB_SCHEMA", schema)
     yield {"db": tmp_path / "test.db", "storage": storage}
     shutil.rmtree(storage, ignore_errors=True)
+    if pg:
+        import psycopg
+        with psycopg.connect(pg, autocommit=True) as c:
+            c.execute(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE')
 
 
 @pytest.fixture()

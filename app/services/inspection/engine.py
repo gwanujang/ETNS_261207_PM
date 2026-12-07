@@ -14,7 +14,8 @@ from app.services.inspection import explainer
 from app.services.inspection.checks import REGISTRY, Context
 from app.services.inspection.document import parse_workbook
 from app.services.ruleset import versions
-from config.settings import from_rel, load_config
+from app.db import storage_path
+from config.settings import load_config
 
 SHEET_ORDER = {k: i for i, k in enumerate(load_config("xlsx_template")["sheets"])}
 
@@ -131,7 +132,7 @@ def run_inspection(conn, document_id, actor="system", trigger="upload", parent_r
     params, meta, rv = versions.load_snapshot(conn, version["id"])
     run_code = new_run_code()
     started = now_str()
-    doc = parse_workbook(source_path or from_rel(document["stored_path"]), document["tax_year"])
+    doc = parse_workbook(source_path or storage_path(document["stored_path"]), document["tax_year"])
     findings = evaluate(doc, params, meta, rv, rules_meta(conn),
                         prior_params=versions.prior_active_params(conn, document["tax_year"]),
                         other_dependents=other_dependents(conn, document["client_code"], document["tax_year"], document_id))
