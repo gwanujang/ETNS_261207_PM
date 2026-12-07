@@ -11,3 +11,6 @@ storage/
 deploy/.pii_hmac_key
 .vercel
 !deploy/demo_snapshot/storage/
+
+.vercel
+.env*

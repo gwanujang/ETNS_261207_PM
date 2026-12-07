@@ -11,3 +11,5 @@ tests
 .claude
 PRD.md
 PRD_v2.0.md
+.env*
+.vercel
