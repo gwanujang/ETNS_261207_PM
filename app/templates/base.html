@@ -32,6 +32,7 @@
   </nav>
   <div class="user">
     {% if app_settings.sample_mode %}<span class="badge sample" title="외부 API 대신 가상 샘플 데이터 사용">샘플 모드 · {{ today }}</span>{% endif %}
+    <button type="button" class="todo-btn{{ ' hot' if todo.urgent }}" onclick="document.body.classList.toggle('todo-open')" title="긴급 건·이어서 할 일">할 일{% if todo.count %} <span class="cnt">{{ todo.count }}</span>{% endif %}</button>
     <a class="bell" href="{{ url_for('main.notifications') }}" title="알림 센터">🔔{% if unread_count %}<span class="cnt">{{ unread_count }}</span>{% endif %}</a>
     <span>{{ current_user.display_name }} <span class="muted">({{ '관리자' if current_user.role == 'admin' else '담당자' }})</span></span>
     <form class="inline" method="post" action="{{ url_for('auth.logout') }}"><input type="hidden" name="_csrf" value="{{ csrf_token() }}"><button>로그아웃 ⇥</button></form>
@@ -45,6 +46,24 @@
   {% endwith %}
   {% block content %}{% endblock %}
 </main>
+{% if current_user %}
+<aside class="todo-drawer" aria-label="할 일">
+  <div class="row"><h2 style="margin:0">할 일</h2><span class="spacer"></span><button type="button" class="btn small" onclick="document.body.classList.remove('todo-open')">닫기 ✕</button></div>
+  <h3 class="todo-h urgent">긴급 {{ todo.urgent|length }}</h3>
+  {% for t in todo.urgent %}
+  <div class="todo-item urgent">
+    {% if t.nid %}<form method="post" action="{{ url_for('main.notifications_read') }}"><input type="hidden" name="_csrf" value="{{ csrf_token() }}"><input type="hidden" name="id" value="{{ t.nid }}"><input type="hidden" name="next" value="{{ t.link }}"><button class="linkish"><b>{{ t.title }}</b></button></form>
+    {% else %}<a href="{{ t.link }}"><b>{{ t.title }}</b></a>{% endif %}
+    {% if t.sub %}<div class="small muted">{{ t.sub }}</div>{% endif %}
+  </div>
+  {% else %}<p class="small muted">긴급 건이 없습니다.</p>{% endfor %}
+  <h3 class="todo-h">이어서 할 일 {{ todo.next|length }}</h3>
+  {% for t in todo.next %}
+  <div class="todo-item"><a href="{{ t.link }}"><b>{{ t.title }}</b></a>{% if t.sub %}<div class="small muted">{{ t.sub }}</div>{% endif %}</div>
+  {% else %}<p class="small muted">이어서 할 일이 없습니다.</p>{% endfor %}
+  <p class="small muted" style="margin-top:14px">긴급 건은 누르면 확인 처리되어 목록에서 빠집니다. 전체 알림은 🔔 알림 센터에서 볼 수 있습니다.</p>
+</aside>
+{% endif %}
 <footer class="disclaimer">{{ DISCLAIMER }}</footer>
 {% block scripts %}{% endblock %}
 </body>

@@ -5,22 +5,25 @@
   <span class="small muted">ESRM 전송 대기 {{ outbox.get('pending', 0) }} · 완료 {{ outbox.get('sent', 0) }}{% if outbox.get('failed') %} · <b style="color:var(--err)">실패 {{ outbox.get('failed') }}</b>{% endif %}</span>
   {% if outbox.get('failed') %}<form class="inline" method="post" action="{{ url_for('esrm.retry') }}">{{ m.csrf() }}<button class="btn small">실패 건 재전송</button></form>{% endif %}
   <a class="btn small" href="{{ url_for('esrm.history_csv', request_no=f.q, client_code=f.client_code) }}">ESRM 기록 CSV</a>
+  {% if current_user.role == 'admin' %}{% if show_deleted %}<a class="btn small" href="{{ url_for('work.my_documents') }}">← 문서 목록</a>{% else %}<a class="btn small" href="{{ url_for('work.my_documents', deleted=1) }}">삭제된 문서 보기 ({{ n_deleted }})</a>{% endif %}{% endif %}
 </div>
+{% if show_deleted %}<div class="flash">삭제된 문서입니다. 검수·수정·ESRM 기록은 그대로 남아 있고, [복원]하면 목록과 재검수 대상으로 돌아옵니다.</div>{% endif %}
 <p class="muted small" style="margin-top:-10px">문서를 누르면 작업 화면이 열립니다. ESRM에는 검수·수정의 메타데이터만 기록됩니다(개인정보 제외, 현재 모의 테이블).</p>
 
 <form class="row panel" method="get" style="gap:8px">
   <input type="text" name="q" value="{{ f.q }}" placeholder="ESRM 요청 번호 또는 파일명" style="min-width:240px">
   <select name="client_code"><option value="">전체 고객사</option>{% for c, n in clients %}<option value="{{ c }}" {{ 'selected' if f.client_code == c }}>{{ n }} ({{ c }})</option>{% endfor %}</select>
   <select name="tax_year"><option value="">전체 귀속연도</option>{% for y in years %}<option value="{{ y }}" {{ 'selected' if f.tax_year == y|string }}>{{ y }} 귀속</option>{% endfor %}</select>
+  {% if show_deleted %}<input type="hidden" name="deleted" value="1">{% endif %}
   <button class="btn primary">검색</button> <a class="btn" href="{{ url_for('work.my_documents') }}">초기화</a>
 </form>
 
 <table>
-  <thead><tr><th>문서</th><th>ESRM 요청</th><th>고객사</th><th>귀속</th><th>남은 항목(①/②)</th><th>수정본</th><th>올린 날</th><th>ESRM 기록</th></tr></thead>
+  <thead><tr><th>문서</th><th>ESRM 요청</th><th>고객사</th><th>귀속</th><th>남은 항목(①/②)</th><th>수정본</th><th>올린 날</th><th>ESRM 기록</th>{% if current_user.role == 'admin' %}<th></th>{% endif %}</tr></thead>
   <tbody>
   {% for d in docs %}
   <tr>
-    <td><a href="{{ url_for('work.doc', doc_id=d.id) }}"><b>{{ d.original_name }}</b></a></td>
+    <td>{% if show_deleted %}<b>{{ d.original_name }}</b><div class="small muted">삭제 {{ (d.deleted_at or '')[:16] }} · {{ d.deleted_by }}</div>{% else %}<a href="{{ url_for('work.doc', doc_id=d.id) }}"><b>{{ d.original_name }}</b></a>{% endif %}</td>
     <td class="mono">{{ d.esrm_request_no }}</td>
     <td>{{ d.client_name or d.client_code }}</td>
     <td>{{ d.tax_year }}</td>
@@ -42,9 +45,17 @@
       </details>
       {% else %}<span class="muted small">-</span>{% endif %}
     </td>
+    {% if current_user.role == 'admin' %}<td>
+      {% if show_deleted %}
+      <form class="inline" method="post" action="{{ url_for('work.restore_document', doc_id=d.id) }}">{{ m.csrf() }}<button class="btn small">복원</button></form>
+      {% else %}
+      <form class="inline" method="post" action="{{ url_for('work.delete_document', doc_id=d.id) }}" onsubmit="return confirm('{{ d.original_name }} 문서를 삭제할까요?
+목록·재검수에서 빠지고, 검수·수정·ESRM 기록은 남습니다. [삭제된 문서 보기]에서 복원할 수 있습니다.')">{{ m.csrf() }}<button class="btn small danger" title="관리자 삭제(복원 가능)">삭제</button></form>
+      {% endif %}
+    </td>{% endif %}
   </tr>
   {% else %}
-  <tr><td colspan="8" class="empty">조건에 맞는 문서가 없습니다. <a href="{{ url_for('work.start') }}">작업 시작</a>에서 엑셀을 올려 보세요.</td></tr>
+  <tr><td colspan="9" class="empty">조건에 맞는 문서가 없습니다. <a href="{{ url_for('work.start') }}">작업 시작</a>에서 엑셀을 올려 보세요.</td></tr>
   {% endfor %}
   </tbody>
 </table>

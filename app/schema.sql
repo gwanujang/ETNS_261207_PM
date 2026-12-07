@@ -248,7 +248,9 @@ CREATE TABLE IF NOT EXISTS documents (
     stored_path TEXT NOT NULL,
     sha256 TEXT NOT NULL,
     uploaded_by TEXT,
-    uploaded_at TEXT NOT NULL
+    uploaded_at TEXT NOT NULL,
+    deleted_at TEXT,          -- 관리자 삭제(소프트 삭제): 목록·재검수에서 빠지고 기록은 남는다
+    deleted_by TEXT
 );
 
 CREATE TABLE IF NOT EXISTS inspection_runs (

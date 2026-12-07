@@ -101,7 +101,8 @@ def finding_key(f):
 
 def other_dependents(conn, client_code, tax_year, document_id):
     out = {}
-    for r in rows(conn, "SELECT * FROM dependent_index WHERE client_code=? AND tax_year=? AND document_id<>? AND basic_deduction=1",
+    for r in rows(conn, "SELECT * FROM dependent_index WHERE client_code=? AND tax_year=? AND document_id<>? AND basic_deduction=1 "
+                  "AND document_id NOT IN (SELECT id FROM documents WHERE deleted_at IS NOT NULL)",
                   (client_code, tax_year, document_id)):
         out.setdefault(r["dependent_hash"], []).append({"document_id": r["document_id"], "employee_hash": r["employee_hash"]})
     return out

@@ -2,7 +2,8 @@
 from flask import Blueprint, abort, flash, g, jsonify, redirect, render_template, request, send_file, url_for
 import io
 
-from app.blueprints.auth import actor
+from app.blueprints.auth import actor, admin_required
+from app.db import now_str
 from app.db import get_db, loads, one, rows
 from app.services import audit, documents, esrm_service, settings_service, tracker, workspace
 from app.services.inspection import engine
@@ -17,6 +18,9 @@ def _doc_or_404(conn, doc_id):
     d = one(conn, "SELECT * FROM documents WHERE id=?", (doc_id,))
     if not d:
         abort(404)
+    if d["deleted_at"]:
+        flash(f"삭제된 문서입니다({d['deleted_at'][:16]} {d['deleted_by'] or ''}). 관리자는 [내 문서]의 '삭제된 문서 보기'에서 복원할 수 있습니다.", "error")
+        abort(redirect(url_for("work.my_documents")))
     return d
 
 
@@ -30,7 +34,7 @@ def start():
     conn = get_db()
     recent = rows(conn, "SELECT d.*, s.open_count, s.stage1, s.stage2, r.client_name FROM documents d "
                         "LEFT JOIN work_summary s ON s.document_id=d.id "
-                        "LEFT JOIN esrm_mock_requests r ON r.request_no=d.esrm_request_no "
+                        "LEFT JOIN esrm_mock_requests r ON r.request_no=d.esrm_request_no WHERE d.deleted_at IS NULL "
                         "ORDER BY COALESCE((SELECT MAX(created_at) FROM change_log c WHERE c.document_id=d.id), d.uploaded_at) DESC LIMIT 5")
     years = sorted(versions.tax_years(conn), reverse=True)
     onboard = workspace.get_prefs(conn, g.user["id"], "onboarded") is None
@@ -94,14 +98,48 @@ def download(doc_id):
                      mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 
 
+@bp.route("/documents/<int:doc_id>/delete", methods=["POST"])
+@admin_required
+def delete_document(doc_id):
+    """관리자 삭제(소프트 삭제): 목록·재검수·다른 문서 부양가족 대조에서 빠지고, 검수·수정·ESRM 기록은 남는다. 복원 가능."""
+    conn = get_db()
+    d = one(conn, "SELECT * FROM documents WHERE id=?", (doc_id,))
+    if not d:
+        abort(404)
+    if not d["deleted_at"]:
+        conn.execute("UPDATE documents SET deleted_at=?, deleted_by=? WHERE id=?", (now_str(), actor(), doc_id))
+        audit.log(conn, actor(), "DOCUMENT_DELETE", "document", doc_id,
+                  {"name": d["original_name"], "esrm_request_no": d["esrm_request_no"], "reason": request.form.get("reason", "")})
+        conn.commit()
+        flash(f"'{d['original_name']}'을(를) 삭제했습니다. '삭제된 문서 보기'에서 복원할 수 있습니다.", "ok")
+    return redirect(request.form.get("next") or url_for("work.my_documents"))
+
+
+@bp.route("/documents/<int:doc_id>/restore", methods=["POST"])
+@admin_required
+def restore_document(doc_id):
+    conn = get_db()
+    d = one(conn, "SELECT * FROM documents WHERE id=?", (doc_id,))
+    if not d:
+        abort(404)
+    if d["deleted_at"]:
+        conn.execute("UPDATE documents SET deleted_at=NULL, deleted_by=NULL WHERE id=?", (doc_id,))
+        audit.log(conn, actor(), "DOCUMENT_RESTORE", "document", doc_id, {"name": d["original_name"]})
+        conn.commit()
+        flash(f"'{d['original_name']}'을(를) 복원했습니다.", "ok")
+    return redirect(url_for("work.my_documents"))
+
+
 @bp.route("/documents")
 def my_documents():
     conn = get_db()
-    f = {k: (request.args.get(k) or "").strip() for k in ("q", "client_code", "tax_year")}
+    f = {k: (request.args.get(k) or "").strip() for k in ("q", "client_code", "tax_year", "deleted")}
+    show_deleted = f["deleted"] == "1" and g.user["role"] == "admin"
     sql = ("SELECT d.*, s.open_count, s.stage1, s.stage2, s.revision_no, r.client_name, "
            "(SELECT COUNT(*) FROM esrm_outbox o WHERE o.request_no=d.esrm_request_no) AS esrm_n "
            "FROM documents d LEFT JOIN work_summary s ON s.document_id=d.id "
-           "LEFT JOIN esrm_mock_requests r ON r.request_no=d.esrm_request_no WHERE 1=1")
+           "LEFT JOIN esrm_mock_requests r ON r.request_no=d.esrm_request_no WHERE "
+           + ("d.deleted_at IS NOT NULL" if show_deleted else "d.deleted_at IS NULL"))
     args = []
     if f["q"]:
         sql += " AND (d.esrm_request_no LIKE ? OR d.original_name LIKE ?)"
@@ -118,7 +156,9 @@ def my_documents():
         events.setdefault(e["request_no"], []).append(e)
     clients = sorted({(r["client_code"], r["client_name"]) for r in _requests(conn)})
     outbox = {r["status"]: r["n"] for r in rows(conn, "SELECT status, COUNT(*) n FROM esrm_outbox GROUP BY status")}
+    n_deleted = conn.execute("SELECT COUNT(*) FROM documents WHERE deleted_at IS NOT NULL").fetchone()[0]
     return render_template("documents.html", docs=docs, f=f, clients=clients, events=events,
+                           show_deleted=show_deleted, n_deleted=n_deleted,
                            years=sorted(versions.tax_years(conn), reverse=True), EVENT_TYPES=esrm_service.EVENT_TYPES,
                            outbox=outbox)
 
@@ -127,7 +167,7 @@ def my_documents():
 def news():
     conn = get_db()
     items = rows(conn, "SELECT * FROM amendment_items WHERE stage<>'new' ORDER BY CASE stage WHEN 'closed' THEN 1 ELSE 0 END, updated_at DESC")
-    doc_years = {r["tax_year"]: r["n"] for r in rows(conn, "SELECT tax_year, COUNT(*) n FROM documents GROUP BY tax_year")}
+    doc_years = {r["tax_year"]: r["n"] for r in rows(conn, "SELECT tax_year, COUNT(*) n FROM documents WHERE deleted_at IS NULL GROUP BY tax_year")}
     for it in items:
         it["links"] = sorted({l["rule_id"] for l in rows(conn, "SELECT rule_id FROM amendment_rule_links WHERE item_id=?", (it["id"],))})
         ty = it["tax_year"] or it["tax_year_suggested"]

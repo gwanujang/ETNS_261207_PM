@@ -33,9 +33,17 @@ def finalize(conn, version_id, accepted, actor, proposal_id=None, method="propos
     return {"status": "applied", "version_id": version_id, "regression": run, "changed": changed, "reinspect": summary}
 
 
-def rollback(conn, target_version_id, actor, accepted=()):
-    """과거 버전 내용을 복제해 새 버전으로(회귀 테스트·재검수 포함)."""
+def rollback(conn, target_version_id, actor, accepted=None):
+    """과거 버전 내용을 복제해 새 버전으로(회귀 테스트·재검수 포함).
+
+    accepted=None(기본): 되돌리는 대상은 이미 승인·반영됐던 버전이므로, 회귀 결과가 그때로 돌아가는 차이는
+    '의도된 변경'으로 처리하고 감사 로그에 남긴다(형식 오류는 그대로 막는다).
+    """
     target = versions.get_version(conn, target_version_id)
+    if accepted is None:
+        accepted = [c["case_key"] for c in regression.cases_for(conn, target["tax_year"])]
+        audit.log(conn, actor, "ROLLBACK_ACCEPT_DIFF", "rule_set_version", target["label"],
+                  {"reason": "이전 승인 버전 복원: 회귀 결과 차이를 의도된 변경으로 처리", "cases": len(accepted)})
     current = versions.active_version(conn, target["tax_year"])
     if current and current["id"] == target_version_id:
         raise ValueError("현재 활성 버전입니다")

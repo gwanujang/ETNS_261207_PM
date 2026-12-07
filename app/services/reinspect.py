@@ -26,7 +26,7 @@ def affected_documents(conn, tax_year, changed_rules):
     days = int(settings_service.get(conn, "reinspect_window_days") or 90)
     since = (now_dt() - timedelta(days=days)).strftime("%Y-%m-%d %H:%M:%S")
     out = []
-    for d in rows(conn, "SELECT * FROM documents WHERE tax_year=? AND uploaded_at>=? ORDER BY id", (tax_year, since)):
+    for d in rows(conn, "SELECT * FROM documents WHERE tax_year=? AND uploaded_at>=? AND deleted_at IS NULL ORDER BY id", (tax_year, since)):
         last = engine.latest_run(conn, d["id"])
         if last is None:
             continue

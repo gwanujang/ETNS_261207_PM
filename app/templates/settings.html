@@ -2,6 +2,20 @@
 {% block title %}설정{% endblock %}
 {% block content %}
 <h1>설정</h1>
+{% if s.sample_mode %}
+<div class="panel" style="border-left:4px solid #d97706">
+  <div class="row"><h2 style="margin:0">시연 초기화</h2><span class="spacer"></span>
+    <form class="inline" method="post" action="{{ url_for('main.demo_reset') }}" onsubmit="return confirm('시연용 가상 개정(자녀세액공제 상향)을 수집 전 상태로 되돌릴까요?
+반영돼 있으면 직전 기준으로 정식 롤백(새 버전·재검수)하고, 리허설 기록은 지우지 않고 종료로 보관합니다.')">{{ m.csrf() }}
+      <button class="btn" {{ 'disabled' if demo_state == 'ready' }}>시연 처음 상태로 되돌리기</button></form>
+  </div>
+  <p class="muted small" style="margin:6px 0 0">지금 상태:
+    {% if demo_state == 'ready' %}<b>처음 상태</b> — [기준 변경 소식]에서 [지금 수집]을 누르면 시연이 시작됩니다.
+    {% elif demo_state == 'collected' %}<b>수집됨(아직 반영 전)</b> — 되돌리면 변경안을 반려하고 수집 전으로 돌아갑니다.
+    {% else %}<b>기준 반영됨</b> — 되돌리면 직전 기준 값으로 롤백하고 영향 문서를 다시 검수합니다(1분 가까이 걸릴 수 있음).{% endif %}
+    다른 기준 버전은 [기준 DB]에서 버전별 [이 버전으로 롤백]으로 되돌릴 수 있습니다.</p>
+</div>
+{% endif %}
 <form method="post">{{ m.csrf() }}
 <div class="grid g2">
   <div class="panel">

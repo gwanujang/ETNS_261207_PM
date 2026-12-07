@@ -245,3 +245,19 @@ body.wide main { max-width: none; padding: 16px 22px 8px; }
 .wk-dlg::backdrop { background: rgba(20,24,36,.4); }
 .wk-dlg textarea { width: 100%; font: inherit; font-size: 13px; border: 1px solid var(--line-strong); border-radius: 10px; padding: 10px; }
 .tabulator-row .tabulator-cell.c-rel { box-shadow: inset 0 0 0 1px #f0a08f; background: #fff8f6; }
+
+/* 할 일 서랍 */
+header.top .user .todo-btn { border: 1px solid var(--line-strong); background: #fff; border-radius: 999px; padding: 3px 10px; font-size: 13px; cursor: pointer; color: var(--text); font-weight: 700; }
+header.top .user .todo-btn .cnt { background: var(--brand); color: #fff; border-radius: 999px; padding: 0 6px; font-size: 11px; font-weight: 700; }
+header.top .user .todo-btn.hot { border-color: var(--err, #d92d20); }
+header.top .user .todo-btn.hot .cnt { background: var(--err, #d92d20); }
+.todo-drawer { position: fixed; top: 0; right: 0; bottom: 0; width: 360px; max-width: 92vw; background: #fff; z-index: 50;
+  box-shadow: -6px 0 24px rgba(0,0,0,.14); padding: 16px 18px; overflow-y: auto; transform: translateX(105%); transition: transform .18s ease; }
+body.todo-open .todo-drawer { transform: none; }
+.todo-h { font-size: 14px; margin: 16px 0 6px; }
+.todo-h.urgent { color: var(--err, #d92d20); }
+.todo-item { border: 1px solid var(--line, #e4e7ec); border-radius: 8px; padding: 8px 10px; margin-bottom: 6px; }
+.todo-item.urgent { border-left: 4px solid var(--err, #d92d20); }
+.todo-item form { margin: 0; }
+.linkish { background: none; border: 0; padding: 0; color: var(--brand); cursor: pointer; text-align: left; font: inherit; }
+.linkish:hover { text-decoration: underline; }

@@ -97,17 +97,40 @@ CREATE OR REPLACE TRIGGER params_immutable BEFORE UPDATE OR DELETE ON rule_param
     return s
 
 
+# 처음 스키마 이후에 더한 칼럼: (테이블, 칼럼, 타입). 이미 있는 DB에도 한 번만 더한다.
+ADDED_COLUMNS = [("documents", "deleted_at", "TEXT"), ("documents", "deleted_by", "TEXT")]
+
+
+def _missing_columns(conn):
+    out = []
+    for table, col, typ in ADDED_COLUMNS:
+        if isinstance(conn, PgConnection):
+            has = conn.execute("SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema() "
+                               "AND table_name=? AND column_name=?", (table, col)).fetchone()
+        else:
+            has = any(r[1] == col for r in conn.execute(f"PRAGMA table_info({table})"))
+        if not has:
+            out.append((table, col, typ))
+    return out
+
+
 def init_schema(conn) -> None:
     if isinstance(conn, PgConnection):
         # Supabase 스키마는 마이그레이션(supabase/migrations)이 관리한다. 테이블이 이미 있으면 건드리지 않고,
         # 빈 DB(테스트용 스키마 등)일 때만 만든다. 여러 서버가 동시에 시작해도 겹치지 않게 잠금.
-        if conn.execute("SELECT to_regclass('users') IS NOT NULL").fetchone()[0]:
-            return
-        conn.raw.execute("SELECT pg_advisory_xact_lock(726101)")
         if not conn.execute("SELECT to_regclass('users') IS NOT NULL").fetchone()[0]:
-            conn.executescript(pg_schema_sql())
+            conn.raw.execute("SELECT pg_advisory_xact_lock(726101)")
+            if not conn.execute("SELECT to_regclass('users') IS NOT NULL").fetchone()[0]:
+                conn.executescript(pg_schema_sql())
+        missing = _missing_columns(conn)
+        if missing:
+            conn.raw.execute("SELECT pg_advisory_xact_lock(726101)")
+            for table, col, typ in missing:
+                conn.raw.execute(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {col} {typ}")
     else:
         conn.executescript(SCHEMA_PATH.read_text(encoding="utf-8"))
+        for table, col, typ in _missing_columns(conn):
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} {typ}")
     conn.commit()
 
 

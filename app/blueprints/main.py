@@ -86,7 +86,29 @@ def settings():
         flash("설정을 저장했습니다.", "ok")
         return redirect(url_for("main.settings"))
     rules = rows(conn, "SELECT rule_id, name, auto_fixable FROM rules ORDER BY rule_id")
-    return render_template("settings.html", s=settings_service.get_all(conn), rules=rules, stages=STAGES + ["closed"])
+    from app.services import demo
+    return render_template("settings.html", s=settings_service.get_all(conn), rules=rules, stages=STAGES + ["closed"],
+                           demo_state=demo.amendment_state(conn))
+
+
+@bp.route("/settings/demo-reset", methods=["POST"])
+@admin_required
+def demo_reset():
+    """시연용 가상 개정을 수집 전 상태로(반영됐으면 정식 롤백). 샘플 모드에서만."""
+    from app.services import demo
+    conn = get_db()
+    if not settings_service.get(conn, "sample_mode"):
+        flash("샘플 모드에서만 시연 초기화를 쓸 수 있습니다.", "error")
+        return redirect(url_for("main.settings"))
+    try:
+        done = demo.reset_amendment(conn, actor())
+    except Exception as e:  # noqa: BLE001
+        conn.rollback()
+        flash(f"초기화 실패: {e}", "error")
+        return redirect(url_for("main.settings"))
+    conn.commit()
+    flash("시연 초기화 완료: " + (" · ".join(done) if done else "이미 처음 상태입니다.") + " → [기준 변경 소식]에서 [지금 수집]을 누르면 다시 시작됩니다.", "ok")
+    return redirect(url_for("main.settings"))
 
 
 @bp.route("/settings/fix-mode", methods=["POST"])
