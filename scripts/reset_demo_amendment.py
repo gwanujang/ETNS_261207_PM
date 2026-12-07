@@ -40,17 +40,20 @@ def reset(conn):
         print("리허설 기록 없음: 이미 처음 상태입니다.")
         return False
     for p in rows(conn, "SELECT * FROM rule_change_proposals WHERE item_id=? ORDER BY id", (item["id"],)):
-        if p["status"] == "applied" and p["result_version_id"]:
-            active = versions.active_version(conn, p["tax_year"])
-            if active and active["id"] == p["result_version_id"]:
-                keys = [c["case_key"] for c in regression_cases(conn, p["tax_year"])]
-                res = apply.rollback(conn, p["base_version_id"], ACTOR, accepted=keys)
-                print(f"기준 롤백: {res['status']} → {versions.get_version(conn, res['version_id'])['label']}")
-                if res["status"] != "applied":
-                    raise RuntimeError("롤백이 회귀 테스트에서 막혔습니다.")
-            else:
-                print(f"주의: 변경안 #{p['id']}의 기준 버전이 이미 활성이 아니어서 롤백하지 않았습니다.")
-        elif p["status"] not in ("applied", "rejected"):
+        active = versions.active_version(conn, p["tax_year"])
+        if p["result_version_id"] and active and active["id"] == p["result_version_id"]:
+            # 반영된 기준이 지금 활성이면(변경안 상태 표시와 무관하게) 직전 버전으로 정식 롤백
+            keys = [c["case_key"] for c in regression_cases(conn, p["tax_year"])]
+            res = apply.rollback(conn, p["base_version_id"], ACTOR, accepted=keys)
+            print(f"기준 롤백: {res['status']} → {versions.get_version(conn, res['version_id'])['label']}")
+            if res["status"] != "applied":
+                raise RuntimeError("롤백이 회귀 테스트에서 막혔습니다.")
+            if p["status"] != "applied":
+                conn.execute("UPDATE rule_change_proposals SET status='applied' WHERE id=?", (p["id"],))
+        elif p["status"] == "applied":
+            print(f"주의: 변경안 #{p['id']}의 기준 버전이 이미 활성이 아니어서 롤백하지 않았습니다.")
+        elif p["status"] in ("draft", "blocked", "testing"):
+            conn.execute("UPDATE rule_change_proposals SET status='draft' WHERE id=?", (p["id"],))
             proposals.reject(conn, p["id"], ACTOR, "시연 리허설 초기화")
             print(f"변경안 #{p['id']} 반려")
     n = conn.execute("SELECT COUNT(*) FROM amendment_items WHERE item_key LIKE ?", (ITEM_KEY + "-리허설%",)).fetchone()[0] + 1

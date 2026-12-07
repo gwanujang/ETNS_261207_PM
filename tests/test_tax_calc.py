@@ -183,3 +183,18 @@ def test_demo_amendment_flow_and_reset(admin, conn):
     conn.commit()
     assert versions.load_snapshot(conn, versions.active_version(conn, 2026)["id"])[0]["YE-20"]["child_credit_amounts"] == before
     assert run_once() == {"1": 300000, "2": 650000}       # 초기화 후 같은 시연을 다시 할 수 있다
+
+
+def test_proposal_cannot_be_processed_twice(admin, conn):
+    """더블 클릭·재전송으로 같은 변경안이 두 번 처리되지 않는다."""
+    import pytest
+    from app.services.ruleset import proposals
+    admin.post("/amendments/collect", data={"_csrf": admin.tok})
+    it = conn.execute("SELECT id FROM amendment_items WHERE item_key='SAMPLE-2215000'").fetchone()
+    admin.post(f"/amendments/{it['id']}/tax-year", data={"_csrf": admin.tok, "tax_year": "2026"})
+    pid = conn.execute("SELECT id FROM rule_change_proposals WHERE item_id=?", (it["id"],)).fetchone()[0]
+    conn.execute("UPDATE rule_change_proposals SET status='applied' WHERE id=?", (pid,))
+    with pytest.raises(proposals.ProposalError):
+        proposals.update(conn, pid, [], [], "관리자")
+    with pytest.raises(proposals.ProposalError):
+        proposals.approve(conn, pid, "관리자")

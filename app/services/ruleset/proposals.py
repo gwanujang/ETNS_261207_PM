@@ -154,8 +154,11 @@ def update(conn, pid, entries, expected_updates, actor):
         for k in ("include", "checked", "source_ref", "source_url"):
             if k in e:
                 d[k] = e[k]
-    conn.execute("UPDATE rule_change_proposals SET diff=?, expected_updates=?, status='draft' WHERE id=?",
-                 (dumps(diff), dumps(sorted(set(expected_updates))), pid))
+    cur = conn.execute("UPDATE rule_change_proposals SET diff=?, expected_updates=?, status='draft' "
+                       "WHERE id=? AND status IN ('draft','blocked')",
+                       (dumps(diff), dumps(sorted(set(expected_updates))), pid))
+    if not cur.rowcount:  # 같은 변경안을 동시에 두 번 제출(더블 클릭 등)한 경우: 먼저 처리된 쪽을 지킨다
+        raise ProposalError("이미 처리 중이거나 처리된 변경안입니다. 화면을 새로고침하세요.")
     audit.log(conn, actor, "PROPOSAL_EDIT", "proposal", pid, {"entries": len(entries), "expected_updates": len(expected_updates)})
 
 
@@ -173,6 +176,9 @@ def approve(conn, pid, actor, origin="proposal"):
             raise ProposalError(f"{d['rule_id']}.{d['param_key']}: 제안 값 '확인' 체크가 필요합니다")
         if not (d.get("source_ref") or "").strip():
             raise ProposalError(f"{d['rule_id']}.{d['param_key']}: 근거(조문·공포번호)를 입력해야 합니다")
+    cur = conn.execute("UPDATE rule_change_proposals SET status='testing' WHERE id=? AND status IN ('draft','blocked')", (pid,))
+    if not cur.rowcount:
+        raise ProposalError("이미 처리 중이거나 처리된 변경안입니다. 화면을 새로고침하세요.")
     base = versions.active_version(conn, p["tax_year"])
     changes = [{"rule_id": d["rule_id"], "param_key": d["param_key"], "value": d["proposed"],
                 "source_ref": d["source_ref"] + (f" / {d['promulgation_no']}" if d.get("promulgation_no") else ""),
