@@ -21,3 +21,23 @@ if not (_root / "data" / "app.db").exists() and _snap.exists():
 from app import create_app  # noqa: E402
 
 app = create_app()
+
+
+def _apply_password_env():
+    """배포본 비밀번호: 환경 변수 ADMIN_PASSWORD(·OPERATOR_PASSWORD)가 있으면 시작할 때마다 그 값으로 맞춘다.
+    시연 데이터의 기본 비밀번호(admin/1234)가 공개 사이트에서 쓰이지 않게 하기 위함."""
+    from werkzeug.security import generate_password_hash
+    from app.db import connect
+    conn = connect(app.config["DB_PATH"])
+    try:
+        for username, env in (("admin", "ADMIN_PASSWORD"), ("operator", "OPERATOR_PASSWORD")):
+            pw = os.environ.get(env)
+            if pw:
+                conn.execute("UPDATE users SET password_hash=?, must_change_pw=0 WHERE username=?",
+                             (generate_password_hash(pw), username))
+        conn.commit()
+    finally:
+        conn.close()
+
+
+_apply_password_env()
