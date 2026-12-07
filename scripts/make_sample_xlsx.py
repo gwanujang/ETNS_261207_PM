@@ -1,4 +1,6 @@
-"""샘플 연말정산 결과 엑셀 생성(가상 직원·가상 주민번호, 결정적). YE-01~YE-15 오류를 의도적으로 주입한다.
+"""샘플 연말정산 결과 엑셀 생성(가상 직원·가상 주민번호, 결정적). YE-01~YE-20 오류를 의도적으로 주입한다.
+
+정산결과는 기준 DB 시드(params.json)의 법정 산식(근로소득공제·인적공제·기본세율·근로소득세액공제·자녀세액공제)으로 계산한다.
 
 생성 파일:
   samples/연말정산_C001_2026.xlsx        가나상사(가상) 20명, 오류 주입
@@ -6,6 +8,7 @@
   samples/연말정산_C002_2026.xlsx        다라물산(가상) 8명, 오류 거의 없음
   data/regression_docs/regression_2026.xlsx  회귀 테스트 고정 문서(첫 파일과 동일 내용)
 """
+import json
 import random
 import shutil
 import sys
@@ -17,13 +20,24 @@ from openpyxl.styles import Font, PatternFill
 BASE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(BASE))
 
-from config.settings import REGRESSION_DOCS_DIR, SAMPLE_XLSX_DIR, load_config  # noqa: E402
+from app.services.inspection.checks import bracket  # noqa: E402
+from app.services.inspection.document import age_in  # noqa: E402
+from config.settings import REGRESSION_DOCS_DIR, SAMPLE_XLSX_DIR, SEED_DIR, load_config  # noqa: E402
 
 NAMES = ["김하늘", "이도윤", "박서연", "최지호", "정예린", "강민준", "조수아", "윤시우", "장하린", "임준서",
          "한지안", "오서진", "서도현", "신유나", "권태윤", "황지유", "안승현", "송다인", "전우진", "홍채원",
          "유건우", "고나은", "문시온", "양하율"]
 CREDIT_RATE = {"INS": 0.12, "MED": 0.15, "EDU": 0.15, "DON": 0.15, "CARD": 0.15}
 CAP_2026 = {"INS": 144000, "MED": 1050000, "EDU": 450000, "CARD": 3000000, "DON": 2000000}
+
+
+def year_params(tax_year):
+    """시드 기준(params.json)의 귀속연도 값 {rule_id: {key: value}}. 수치는 여기서만 읽는다."""
+    data = json.loads((SEED_DIR / "params.json").read_text(encoding="utf-8"))
+    out = {rid: {k: spec["value"] for k, spec in kv.items()} for rid, kv in data["defaults"].items()}
+    for rid, kv in data["by_year"].get(str(tax_year), {}).items():
+        out.setdefault(rid, {}).update({k: spec["value"] for k, spec in kv.items()})
+    return out
 
 
 def rrn(rng, year, month, day, female=False):
@@ -69,21 +83,46 @@ class Builder:
         self.ded.append(d)
         return d
 
-    def settle(self, no, gross, prepaid_delta=0, prior_ratio=1.0, **over):
+    def settle(self, no, gross, prepaid_delta=0, prior_ratio=1.0, force=None, **over):
+        """정산결과 한 행을 법정 산식(기준 DB 시드 params.json의 귀속연도 값)으로 계산한다.
+
+        force: 상위 단계 값을 틀린 값으로 고정하고 그 뒤 단계는 그 값으로 이어서 계산(현실적인 오류 주입).
+        over: 계산이 끝난 뒤 칸 값만 덮어쓰기.
+        """
+        force = force or {}
+        P = year_params(self.ty)
         mine = [d for d in self.ded if d["emp_no"] == no]
-        n_basic = sum(1 for d in self.dep if d["emp_no"] == no and d["basic"] == "Y")
-        earned = int(min(gross * 0.2 + 7500000, 20000000))          # 샘플 계산(가상)
-        personal = 1500000 * n_basic                                   # 샘플 계산(가상)
+        deps = [d for d in self.dep if d["emp_no"] == no]
+        n_basic = sum(1 for d in deps if d["basic"] == "Y")
+        add = P["YE-17"]["additional_amounts"]
+        extra = sum(add[k] for d in deps if d["basic"] == "Y" for k in ("senior", "disabled", "woman", "single_parent")
+                    if d.get(k) == "Y" and not (k == "woman" and d.get("single_parent") == "Y"))
+        rels, min_age = P["YE-20"]["child_relations"], P["YE-20"]["child_min_age"]
+        kids = sum(1 for d in deps if d["basic"] == "Y" and d["relation"] in rels
+                   and age_in(d["rrn"], self.ty) is not None and age_in(d["rrn"], self.ty) >= min_age)
+        amts = P["YE-20"]["child_credit_amounts"]
+        top = max(int(k) for k in amts)
+        child = 0 if kids == 0 else amts.get(str(kids)) or amts[str(top)] + P["YE-20"]["child_credit_extra"] * (kids - top)
+
+        def v(col, value):
+            return force.get(col, int(value))
+
+        earned = v("earned_deduction", min(bracket(gross, P["YE-16"]["earned_ded_brackets"]), P["YE-16"]["earned_ded_cap"]))
+        personal = v("personal_total", P["YE-17"]["basic_amount"] * n_basic + extra)
         card = sum(int(d["amount"]) for d in mine if d["item"] == "CARD")
-        credit = sum(int(d["amount"]) for d in mine if d["item"] != "CARD")
-        inc_total = earned + personal + card
-        base = max(0, gross - inc_total)
-        calc = int(base * 0.12)                                        # 샘플 계산(가상)
-        decided = max(0, calc - credit)
-        prepaid = decided + prepaid_delta
+        inc_total = v("income_ded_total", earned + personal + card)
+        base = v("tax_base", max(0, gross - inc_total))
+        calc = v("calc_tax", bracket(base, P["YE-18"]["tax_rate_brackets"]))
+        e_credit = v("earned_credit", min(bracket(calc, P["YE-19"]["earned_credit_brackets"]),
+                                          bracket(gross, P["YE-19"]["earned_credit_limits"])))
+        c_credit = v("child_credit", child)
+        credit = v("credit_total", sum(int(d["amount"]) for d in mine if d["item"] != "CARD") + e_credit + c_credit)
+        decided = v("decided_tax", max(0, calc - credit))
+        prepaid = max(0, decided + prepaid_delta)   # 기납부세액은 음수가 될 수 없다
         r = {"emp_no": no, "gross": gross, "earned_deduction": earned, "personal_total": personal,
-             "income_ded_total": inc_total, "tax_base": base, "calc_tax": calc, "credit_total": credit,
-             "decided_tax": decided, "prepaid_tax": prepaid, "settle_tax": decided - prepaid}
+             "income_ded_total": inc_total, "tax_base": base, "calc_tax": calc, "earned_credit": e_credit,
+             "child_credit": c_credit, "credit_total": credit, "decided_tax": decided, "prepaid_tax": prepaid,
+             "settle_tax": decided - prepaid}
         r.update(over)
         self.res.append(r)
         self.prior.append({"emp_no": no, "gross": int(gross * 0.96), "decided_tax": int(decided * prior_ratio) if decided else 0,
@@ -155,8 +194,30 @@ def build_main():
             med.update({"base": 1000000, "spent": 1000000, "amount": 140000})
         if i == 20:  # 다른 문서와 중복 대상(YE-05 cross)
             b.dependent(no, "1", "가상부모자", 1949)
-        b.settle(no, gross, prepaid_delta=rng.randrange(-300000, 300000, 1000),
-                 prior_ratio=(0.2 if i == 17 else rng.uniform(0.9, 1.1)))
+        if i == 12:  # YE-20 대상 자녀(만 8세 이상)
+            b.dependent(no, "4", "가상자녀하", 2016)
+        prepaid_delta = rng.randrange(-300000, 300000, 1000)
+        prior_ratio = 0.2 if i == 17 else rng.uniform(0.9, 1.1)
+        force = {}
+        if i == 1:    # YE-17 인적공제에서 배우자 누락(본인만 150만원) → 이후 단계도 그 값으로 계산됨
+            force = {"personal_total": 1500000}
+        if i == 16:   # YE-16 근로소득공제를 구간 산식이 아닌 값으로 입력
+            force = {"earned_deduction": 11000000}
+        if i == 20:   # YE-18 산출세액을 단일세율 15%로 계산
+            force = {"calc_tax": None}
+        if i == 5:    # YE-19 근로소득세액공제 한도 미적용
+            force = {"earned_credit": None}
+        if i == 12:   # YE-20 자녀세액공제 누락
+            force = {"child_credit": 0}
+        if force.get("calc_tax", 1) is None or force.get("earned_credit", 1) is None:
+            probe = b.settle(no, gross)
+            b.res.pop()
+            b.prior.pop()
+            if "calc_tax" in force:
+                force["calc_tax"] = int(probe["tax_base"] * 0.15)
+            if "earned_credit" in force:
+                force["earned_credit"] = bracket(probe["calc_tax"], year_params(b.ty)["YE-19"]["earned_credit_brackets"])
+        b.settle(no, gross, prepaid_delta=prepaid_delta, prior_ratio=prior_ratio, force=force)
     res = {r["emp_no"]: r for r in b.res}
     for no, delta in (("E013", 10000),            # YE-11 소액 합계 오류(자동 수정 대상)
                       ("E019", 500000)):          # YE-11 고액 합계 오류(자동 수정 제외)

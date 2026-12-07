@@ -1,7 +1,8 @@
-"""시드 검수 룰 YE-01~YE-15.
+"""시드 검수 룰 YE-01~YE-20.
 
 모든 수치는 ctx.params(기준 DB 파라미터)에서만 읽는다. 순수 함수: 난수·현재 시각·네트워크·LLM 의존 없음.
 """
+import math
 from dataclasses import dataclass, field
 from typing import Any, Callable, Optional
 
@@ -307,48 +308,262 @@ def _sum_by(ctx, emp, kind):
     return total, missing
 
 
+# ── 세액 계산(YE-11·12·16~20) ───────────────────────────────
+def bracket(x, table):
+    """구간표 적용: x가 속한 구간(over 초과, 첫 구간은 0부터)의 base + rate × (x − over), floor가 있으면 그 이상. 원 미만 절사."""
+    if x is None or not table:
+        return None
+    pick = table[0]
+    for b in table:
+        if x > b["over"]:
+            pick = b
+    v = pick["base"] + pick["rate"] * (x - pick["over"])
+    if pick.get("floor") is not None:
+        v = max(v, pick["floor"])
+    return int(math.floor(v + 1e-6))
+
+
+PERSONAL_REFS = [("YE-17", "basic_amount"), ("YE-17", "additional_amounts")]
+EARNED_REFS = [("YE-16", "earned_ded_brackets"), ("YE-16", "earned_ded_cap")]
+RATE_REFS = [("YE-18", "tax_rate_brackets")]
+ECREDIT_REFS = [("YE-19", "earned_credit_brackets"), ("YE-19", "earned_credit_limits")]
+CHILD_REFS = [("YE-20", "child_credit_amounts"), ("YE-20", "child_credit_extra"), ("YE-20", "child_min_age"),
+              ("YE-20", "child_relations")]
+ADD_KEYS = ("senior", "disabled", "woman", "single_parent")
+
+
+def _personal(ctx, deps):
+    """부양가족 시트 → (인적공제 합계, 기본공제 인원, 추가공제 합계). 본인 행이 없으면 본인 1명을 더한다."""
+    basic, add = ctx.p("YE-17", "basic_amount"), ctx.p("YE-17", "additional_amounts") or {}
+    if basic is None:
+        return None
+    n, extra = 0, 0
+    if not any(d.text("relation") == "0" for d in deps):
+        n += 1
+    for d in deps:
+        if not d.flag("basic"):
+            continue
+        n += 1
+        for k in ADD_KEYS:
+            if k == "woman" and d.flag("single_parent"):
+                continue  # 부녀자·한부모 동시 적용 시 한부모만(YE-07)
+            if d.flag(k):
+                extra += add.get(k, 0)
+    return int(n * basic + extra), n, int(extra)
+
+
+def _child_credit(ctx, deps):
+    """기본공제 대상 자녀 중 기준 연령 이상 인원 → (자녀세액공제, 인원, 연령 확인 불가 인원)."""
+    amts, extra = ctx.p("YE-20", "child_credit_amounts"), ctx.p("YE-20", "child_credit_extra")
+    min_age, rels = ctx.p("YE-20", "child_min_age"), ctx.p("YE-20", "child_relations")
+    if not amts or min_age is None or not rels:
+        return None
+    n, unknown = 0, 0
+    for d in deps:
+        if not d.flag("basic") or d.text("relation") not in rels:
+            continue
+        age = age_in(d.text("rrn"), ctx.tax_year)
+        if age is None:
+            unknown += 1
+        elif age >= min_age:
+            n += 1
+    if n == 0:
+        return 0, 0, unknown
+    if str(n) in amts:
+        return int(amts[str(n)]), n, unknown
+    top = max(int(k) for k in amts)
+    return int(amts[str(top)] + (extra or 0) * (n - top)), n, unknown
+
+
+def _uniq(refs):
+    out = []
+    for k in refs:
+        if k not in out:
+            out.append(k)
+    return out
+
+
+def _settle_one(ctx, r, deps):
+    """정산결과 한 행을 법정 산식으로 다시 계산한다.
+
+    → ({열: (기대값, 근거 파라미터)}, 부가 정보). 상위 값(근로소득공제·인적공제·산출세액 …)이 파일과 다르면 바로잡은 값을
+    이어서 써서, 부양가족 한 명을 고치면 인적공제 → 소득공제합계 → 과세표준 → 산출세액 → 결정세액 → 차감징수세액이
+    한 번에 다시 계산된다. 근거 파라미터는 바로잡은 상위 값이 실제로 영향을 준 경우에만 이어 붙인다
+    (샘플 기준이 섞이면 자동 수정에서 빠지도록).
+    """
+    emp, gross = r.text("emp_no"), r.num("gross")
+    c, info = {}, {}
+
+    def eff(col):
+        """다음 단계에 넘길 값. 법정 산식(YE-16~20)으로 바로잡힌 값은 이어서 쓰고, 합계·산식 자체의 불일치(YE-11·12)는
+        그 칸만 지적한다(결정세액은 예외: 바로잡은 결정세액으로 차감징수세액을 본다)."""
+        cur = r.num(col)
+        if col not in c or c[col][0] is None:
+            return cur, []
+        v, refs = c[col]
+        if cur is None:
+            return v, refs
+        if abs(cur - v) <= 1:
+            return v, []
+        if refs or col == "decided_tax":
+            return v, refs
+        return cur, []
+
+    br, cap = ctx.p("YE-16", "earned_ded_brackets"), ctx.p("YE-16", "earned_ded_cap")
+    if gross is not None and br:
+        v = bracket(gross, br)
+        c["earned_deduction"] = (min(v, cap) if cap is not None else v, EARNED_REFS)
+    if deps:
+        got = _personal(ctx, deps)
+        if got:
+            c["personal_total"] = (got[0], PERSONAL_REFS)
+            info["basic_n"], info["additional"] = got[1], got[2]
+    (e, er), (pv, pr) = eff("earned_deduction"), eff("personal_total")
+    inc_items, info["missing_income"] = _sum_by(ctx, emp, "income")
+    if e is not None and pv is not None:
+        c["income_ded_total"] = (int(e + pv + inc_items), _uniq(er + pr))
+    d, dr = eff("income_ded_total")
+    if gross is not None and d is not None:
+        c["tax_base"] = (max(0, int(gross - d)), dr)
+    tb, tr = eff("tax_base")
+    rates = ctx.p("YE-18", "tax_rate_brackets")
+    if tb is not None and rates:
+        c["calc_tax"] = (bracket(tb, rates), _uniq(tr + RATE_REFS))
+    ct, cr = eff("calc_tax")
+    cb, lim = ctx.p("YE-19", "earned_credit_brackets"), ctx.p("YE-19", "earned_credit_limits")
+    if ct is not None and gross is not None and cb and lim:
+        credit, limit = bracket(ct, cb), bracket(gross, lim)
+        c["earned_credit"] = (min(credit, limit), _uniq(cr + ECREDIT_REFS))
+        info["ec_credit"], info["ec_limit"] = credit, limit
+    if deps:
+        got = _child_credit(ctx, deps)
+        if got:
+            c["child_credit"] = (got[0], CHILD_REFS)
+            info["children"], info["child_unknown"] = got[1], got[2]
+    credit_items, info["missing_credit"] = _sum_by(ctx, emp, "credit")
+    total, refs = credit_items, []
+    for col in ("earned_credit", "child_credit"):
+        if r.num(col) is not None:  # 파일에 그 열 값이 있을 때만 합계에 넣는다(구 양식 호환)
+            v, rr = eff(col)
+            total += v
+            refs += rr
+    c["credit_total"] = (int(total), _uniq(refs))
+    ct, cr = eff("calc_tax")
+    cd, cdr = eff("credit_total")
+    if ct is not None and cd is not None:
+        c["decided_tax"] = (max(0, int(ct - cd)), _uniq(cr + cdr))
+    dt, dtr = eff("decided_tax")
+    pp = r.num("prepaid_tax")
+    if dt is not None and pp is not None:
+        c["settle_tax"] = (int(dt - pp), dtr)
+    return c, info
+
+
+def _settlements(ctx):
+    cache = getattr(ctx, "_settle_cache", None)
+    if cache is None:
+        deps = ctx.doc.by_emp("dependents")
+        cache = [(r, *_settle_one(ctx, r, deps.get(r.text("emp_no"), []))) for r in ctx.doc.rows("results")]
+        ctx._settle_cache = cache
+    return cache
+
+
+def _diff(r, c, col):
+    """→ (파일 값, 기대값, 근거) 또는 None(값 없음·일치)"""
+    if col not in c or c[col][0] is None:
+        return None
+    cur = r.num(col)
+    exp, refs = c[col]
+    if cur is None or abs(cur - exp) <= 1:
+        return None
+    return cur, int(exp), refs
+
+
 def ye11(ctx):
     out = []
-    for r in ctx.doc.rows("results"):
-        emp = r.text("emp_no")
-        credit, m1 = _sum_by(ctx, emp, "credit")
-        cur = r.num("credit_total")
-        if cur is not None and abs(cur - credit) > 1:
-            out.append(Finding("YE-11", r, "credit_total", cur, int(credit), int(abs(cur - credit)), [],
-                               {"kind": "credit"}, missing=m1))
-        inc_items, m2 = _sum_by(ctx, emp, "income")
-        parts = [r.num("earned_deduction"), r.num("personal_total")]
-        cur2 = r.num("income_ded_total")
-        if cur2 is not None and None not in parts:
-            expected = int(parts[0] + parts[1] + inc_items)
-            if abs(cur2 - expected) > 1:
-                out.append(Finding("YE-11", r, "income_ded_total", cur2, expected, None, [],
-                                   {"kind": "income"}, missing=m2,
-                                   no_suggestion_reason=None))
+    for r, c, info in _settlements(ctx):
+        got = _diff(r, c, "credit_total")
+        if got:
+            cur, exp, refs = got
+            out.append(Finding("YE-11", r, "credit_total", cur, exp, int(abs(cur - exp)), refs,
+                               {"kind": "credit", "chained": 1 if refs else 0}, missing=info["missing_credit"]))
+        got = _diff(r, c, "income_ded_total")
+        if got:
+            cur, exp, refs = got
+            out.append(Finding("YE-11", r, "income_ded_total", cur, exp, None, refs,
+                               {"kind": "income", "chained": 1 if refs else 0}, missing=info["missing_income"]))
     return out
 
 
 def ye12(ctx):
     out = []
-    for r in ctx.doc.rows("results"):
-        gross, ded, base = r.num("gross"), r.num("income_ded_total"), r.num("tax_base")
-        if None not in (gross, ded, base):
-            exp = max(0, int(gross - ded))
-            if abs(base - exp) > 1:
-                out.append(Finding("YE-12", r, "tax_base", base, exp, None, [], {"kind": "tax_base"}))
-        calc, credit, decided = r.num("calc_tax"), r.num("credit_total"), r.num("decided_tax")
-        if None not in (calc, credit, decided):
-            exp = max(0, int(calc - credit))
-            if abs(decided - exp) > 1:
-                out.append(Finding("YE-12", r, "decided_tax", decided, exp, int(abs(decided - exp)), [],
-                                   {"kind": "decided"}))
-                decided = exp  # 다음 산식은 올바른 결정세액 기준
-        prepaid, settle = r.num("prepaid_tax"), r.num("settle_tax")
-        if None not in (decided, prepaid, settle):
-            exp = int(decided - prepaid)
-            if abs(settle - exp) > 1:
-                out.append(Finding("YE-12", r, "settle_tax", settle, exp, int(abs(settle - exp)), [],
-                                   {"kind": "settle"}))
+    for r, c, _ in _settlements(ctx):
+        for col, kind, money in (("tax_base", "tax_base", False), ("decided_tax", "decided", True),
+                                 ("settle_tax", "settle", True)):
+            got = _diff(r, c, col)
+            if got:
+                cur, exp, refs = got
+                out.append(Finding("YE-12", r, col, cur, exp, int(abs(cur - exp)) if money else None, refs,
+                                   {"kind": kind, "chained": 1 if refs else 0}))
+    return out
+
+
+def ye16(ctx):
+    out = []
+    for r, c, _ in _settlements(ctx):
+        got = _diff(r, c, "earned_deduction")
+        if got:
+            cur, exp, refs = got
+            out.append(Finding("YE-16", r, "earned_deduction", cur, exp, None, refs, {"gross": r.num("gross")},
+                               related=[r.cell("gross")]))
+    return out
+
+
+def ye17(ctx):
+    out = []
+    for r, c, info in _settlements(ctx):
+        got = _diff(r, c, "personal_total")
+        if got:
+            cur, exp, refs = got
+            out.append(Finding("YE-17", r, "personal_total", cur, exp, None, refs,
+                               {"basic_n": info.get("basic_n"), "additional": info.get("additional")}))
+    return out
+
+
+def ye18(ctx):
+    out = []
+    for r, c, _ in _settlements(ctx):
+        got = _diff(r, c, "calc_tax")
+        if got:
+            cur, exp, refs = got
+            tb = c["tax_base"][0] if "tax_base" in c else r.num("tax_base")
+            out.append(Finding("YE-18", r, "calc_tax", cur, exp, int(abs(cur - exp)), refs,
+                               {"tax_base": tb, "chained": 1 if len(refs) > len(RATE_REFS) else 0},
+                               related=[r.cell("tax_base")]))
+    return out
+
+
+def ye19(ctx):
+    out = []
+    for r, c, info in _settlements(ctx):
+        got = _diff(r, c, "earned_credit")
+        if got:
+            cur, exp, refs = got
+            out.append(Finding("YE-19", r, "earned_credit", cur, exp, int(abs(cur - exp)), refs,
+                               {"credit": info.get("ec_credit"), "limit": info.get("ec_limit"),
+                                "chained": 1 if len(refs) > len(ECREDIT_REFS) else 0},
+                               related=[r.cell("calc_tax"), r.cell("gross")]))
+    return out
+
+
+def ye20(ctx):
+    out = []
+    for r, c, info in _settlements(ctx):
+        got = _diff(r, c, "child_credit")
+        if got:
+            cur, exp, refs = got
+            out.append(Finding("YE-20", r, "child_credit", cur, exp, int(abs(cur - exp)), refs,
+                               {"children": info.get("children")}, missing=info.get("child_unknown", 0)))
     return out
 
 
@@ -427,4 +642,5 @@ REGISTRY = {
     "YE-01": ye01, "YE-02": ye02, "YE-03": ye03, "YE-04": ye04, "YE-05": ye05,
     "YE-06": ye06, "YE-07": ye07, "YE-08": ye08, "YE-09": ye09, "YE-10": ye10,
     "YE-11": ye11, "YE-12": ye12, "YE-13": ye13, "YE-14": ye14, "YE-15": ye15,
+    "YE-16": ye16, "YE-17": ye17, "YE-18": ye18, "YE-19": ye19, "YE-20": ye20,
 }

@@ -104,9 +104,10 @@ def create_version(conn, tax_year, origin, base_version_id, changes, approved_by
 def changed_rules_between(conn, old_version_id, new_version_id):
     if not old_version_id:
         return sorted({p["rule_id"] for p in param_rows(conn, new_version_id)})
-    _, _, a = load_snapshot(conn, old_version_id)
-    _, _, b = load_snapshot(conn, new_version_id)
-    return sorted(r for r in set(a) | set(b) if a.get(r) != b.get(r))
+    pa, _, a = load_snapshot(conn, old_version_id)
+    pb, _, b = load_snapshot(conn, new_version_id)
+    # 룰 버전이 바뀌었거나, 기준값이 한쪽에만 있는 룰(새로 추가·삭제된 룰)
+    return sorted(r for r in set(a) | set(b) if a.get(r) != b.get(r) or (r in pa) != (r in pb))
 
 
 def activate(conn, version_id, actor="system"):

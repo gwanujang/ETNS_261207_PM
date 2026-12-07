@@ -1,4 +1,4 @@
-"""스키마 초기화와 시드(룰 15개, 귀속연도별 샘플 기준, 계정, 모의 ESRM, 출처, 회귀 케이스)."""
+"""스키마 초기화와 시드(룰 20개, 귀속연도별 샘플 기준, 계정, 모의 ESRM, 출처, 회귀 케이스)."""
 import json
 
 from werkzeug.security import generate_password_hash

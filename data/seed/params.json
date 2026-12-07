@@ -1,40 +1,362 @@
 {
-  "_comment": "시드 기준 파라미터. 모든 값은 샘플값(검증 필요)이며 실제 세법 수치가 아니다. by_year는 defaults를 덮어쓴다. caps는 MVP 양식 정의상 '항목별 공제금액 한도'.",
-  "tax_years": [2024, 2025, 2026],
-  "activated_at": {"2024": "2024-01-01 00:00:00", "2025": "2025-01-01 00:00:00", "2026": "2026-01-01 00:00:00"},
+  "_comment": "시드 기준 파라미터. 모든 값은 샘플값(검증 필요)이며 실제 세법 수치가 아니다. by_year는 defaults를 덮어쓴다. YE-16~20은 세액 계산 산식 수치(구간표·공제액). caps는 MVP 양식 정의상 '항목별 공제금액 한도'.",
+  "tax_years": [
+    2024,
+    2025,
+    2026
+  ],
+  "activated_at": {
+    "2024": "2024-01-01 00:00:00",
+    "2025": "2025-01-01 00:00:00",
+    "2026": "2026-01-01 00:00:00"
+  },
   "defaults": {
-    "YE-01": {"dep_income_limit": {"value": 1000000, "unit": "원", "source_ref": "소득세법 제50조"}},
-    "YE-02": {"dep_wage_only_limit": {"value": 5000000, "unit": "원", "source_ref": "소득세법 제50조"}},
+    "YE-01": {
+      "dep_income_limit": {
+        "value": 1000000,
+        "unit": "원",
+        "source_ref": "소득세법 제50조"
+      }
+    },
+    "YE-02": {
+      "dep_wage_only_limit": {
+        "value": 5000000,
+        "unit": "원",
+        "source_ref": "소득세법 제50조"
+      }
+    },
     "YE-03": {
-      "age_child_max": {"value": 20, "unit": "세", "source_ref": "소득세법 제50조"},
-      "age_parent_min": {"value": 60, "unit": "세", "source_ref": "소득세법 제50조"},
-      "age_sibling_max": {"value": 20, "unit": "세", "source_ref": "소득세법 제50조"},
-      "age_sibling_min": {"value": 60, "unit": "세", "source_ref": "소득세법 제50조"}
+      "age_child_max": {
+        "value": 20,
+        "unit": "세",
+        "source_ref": "소득세법 제50조"
+      },
+      "age_parent_min": {
+        "value": 60,
+        "unit": "세",
+        "source_ref": "소득세법 제50조"
+      },
+      "age_sibling_max": {
+        "value": 20,
+        "unit": "세",
+        "source_ref": "소득세법 제50조"
+      },
+      "age_sibling_min": {
+        "value": 60,
+        "unit": "세",
+        "source_ref": "소득세법 제50조"
+      }
     },
     "YE-04": {
-      "relation_codes": {"value": {"0": "본인", "1": "소득자의 직계존속", "2": "배우자의 직계존속", "3": "배우자", "4": "직계비속(자녀·입양자)", "5": "직계비속(4 제외)", "6": "형제자매", "7": "수급자", "8": "위탁아동"}, "unit": "", "source_ref": "소득세법 제53조"},
-      "cohabit_required": {"value": ["6"], "unit": "관계코드", "source_ref": "소득세법 제53조"}
+      "relation_codes": {
+        "value": {
+          "0": "본인",
+          "1": "소득자의 직계존속",
+          "2": "배우자의 직계존속",
+          "3": "배우자",
+          "4": "직계비속(자녀·입양자)",
+          "5": "직계비속(4 제외)",
+          "6": "형제자매",
+          "7": "수급자",
+          "8": "위탁아동"
+        },
+        "unit": "",
+        "source_ref": "소득세법 제53조"
+      },
+      "cohabit_required": {
+        "value": [
+          "6"
+        ],
+        "unit": "관계코드",
+        "source_ref": "소득세법 제53조"
+      }
     },
     "YE-06": {
-      "deduction_target_policy": {"value": {
-        "INS": {"income": true, "age": true},
-        "MED": {"income": false, "age": false},
-        "EDU": {"income": true, "age": false},
-        "CARD": {"income": true, "age": false},
-        "DON": {"income": true, "age": false}
-      }, "unit": "", "source_ref": "소득세법 제59조의4"}
+      "deduction_target_policy": {
+        "value": {
+          "INS": {
+            "income": true,
+            "age": true
+          },
+          "MED": {
+            "income": false,
+            "age": false
+          },
+          "EDU": {
+            "income": true,
+            "age": false
+          },
+          "CARD": {
+            "income": true,
+            "age": false
+          },
+          "DON": {
+            "income": true,
+            "age": false
+          }
+        },
+        "unit": "",
+        "source_ref": "소득세법 제59조의4"
+      }
     },
-    "YE-07": {"senior_age_min": {"value": 70, "unit": "세", "source_ref": ""}},
-    "YE-09": {"caps": {"value": {"INS": 120000, "MED": 1050000, "EDU": 450000, "CARD": 3000000, "DON": 2000000}, "unit": "원", "source_ref": "소득세법 제59조의4"}},
-    "YE-10": {"rates": {"value": {"INS": 0.12, "MED": 0.15, "EDU": 0.15, "CARD": 0.15, "DON": 0.15}, "unit": "비율", "source_ref": "소득세법 제59조의4"}},
+    "YE-07": {
+      "senior_age_min": {
+        "value": 70,
+        "unit": "세",
+        "source_ref": ""
+      }
+    },
+    "YE-09": {
+      "caps": {
+        "value": {
+          "INS": 120000,
+          "MED": 1050000,
+          "EDU": 450000,
+          "CARD": 3000000,
+          "DON": 2000000
+        },
+        "unit": "원",
+        "source_ref": "소득세법 제59조의4"
+      }
+    },
+    "YE-10": {
+      "rates": {
+        "value": {
+          "INS": 0.12,
+          "MED": 0.15,
+          "EDU": 0.15,
+          "CARD": 0.15,
+          "DON": 0.15
+        },
+        "unit": "비율",
+        "source_ref": "소득세법 제59조의4"
+      }
+    },
     "YE-14": {
-      "yoy_threshold_tax": {"value": 0.5, "unit": "비율", "source_ref": "내부 검토 기준(운영 정책)"},
-      "yoy_threshold_gross": {"value": 0.5, "unit": "비율", "source_ref": "내부 검토 기준(운영 정책)"}
+      "yoy_threshold_tax": {
+        "value": 0.5,
+        "unit": "비율",
+        "source_ref": "내부 검토 기준(운영 정책)"
+      },
+      "yoy_threshold_gross": {
+        "value": 0.5,
+        "unit": "비율",
+        "source_ref": "내부 검토 기준(운영 정책)"
+      }
+    },
+    "YE-16": {
+      "earned_ded_brackets": {
+        "value": [
+          {
+            "over": 0,
+            "base": 0,
+            "rate": 0.7
+          },
+          {
+            "over": 5000000,
+            "base": 3500000,
+            "rate": 0.4
+          },
+          {
+            "over": 15000000,
+            "base": 7500000,
+            "rate": 0.15
+          },
+          {
+            "over": 45000000,
+            "base": 12000000,
+            "rate": 0.05
+          },
+          {
+            "over": 100000000,
+            "base": 14750000,
+            "rate": 0.02
+          }
+        ],
+        "unit": "구간(초과액 × 율 + 기본액)",
+        "source_ref": "소득세법 제47조"
+      },
+      "earned_ded_cap": {
+        "value": 20000000,
+        "unit": "원",
+        "source_ref": "소득세법 제47조"
+      }
+    },
+    "YE-17": {
+      "basic_amount": {
+        "value": 1500000,
+        "unit": "원/명",
+        "source_ref": "소득세법 제50조"
+      },
+      "additional_amounts": {
+        "value": {
+          "senior": 1000000,
+          "disabled": 2000000,
+          "woman": 500000,
+          "single_parent": 1000000
+        },
+        "unit": "원/명",
+        "source_ref": "소득세법 제51조"
+      }
+    },
+    "YE-18": {
+      "tax_rate_brackets": {
+        "value": [
+          {
+            "over": 0,
+            "base": 0,
+            "rate": 0.06
+          },
+          {
+            "over": 14000000,
+            "base": 840000,
+            "rate": 0.15
+          },
+          {
+            "over": 50000000,
+            "base": 6240000,
+            "rate": 0.24
+          },
+          {
+            "over": 88000000,
+            "base": 15360000,
+            "rate": 0.35
+          },
+          {
+            "over": 150000000,
+            "base": 37060000,
+            "rate": 0.38
+          },
+          {
+            "over": 300000000,
+            "base": 94060000,
+            "rate": 0.4
+          },
+          {
+            "over": 500000000,
+            "base": 174060000,
+            "rate": 0.42
+          },
+          {
+            "over": 1000000000,
+            "base": 384060000,
+            "rate": 0.45
+          }
+        ],
+        "unit": "구간(초과액 × 세율 + 누진 기본세액)",
+        "source_ref": "소득세법 제55조"
+      }
+    },
+    "YE-19": {
+      "earned_credit_brackets": {
+        "value": [
+          {
+            "over": 0,
+            "base": 0,
+            "rate": 0.55
+          },
+          {
+            "over": 1300000,
+            "base": 715000,
+            "rate": 0.3
+          }
+        ],
+        "unit": "산출세액 구간",
+        "source_ref": "소득세법 제59조"
+      },
+      "earned_credit_limits": {
+        "value": [
+          {
+            "over": 0,
+            "base": 740000,
+            "rate": 0,
+            "floor": 740000
+          },
+          {
+            "over": 33000000,
+            "base": 740000,
+            "rate": -0.008,
+            "floor": 660000
+          },
+          {
+            "over": 70000000,
+            "base": 660000,
+            "rate": -0.5,
+            "floor": 500000
+          },
+          {
+            "over": 120000000,
+            "base": 500000,
+            "rate": -0.5,
+            "floor": 200000
+          }
+        ],
+        "unit": "총급여 구간별 한도",
+        "source_ref": "소득세법 제59조"
+      }
+    },
+    "YE-20": {
+      "child_credit_amounts": {
+        "value": {
+          "1": 250000,
+          "2": 550000
+        },
+        "unit": "원(자녀 수별)",
+        "source_ref": "소득세법 제59조의2"
+      },
+      "child_credit_extra": {
+        "value": 400000,
+        "unit": "원/명(2명 초과분)",
+        "source_ref": "소득세법 제59조의2"
+      },
+      "child_min_age": {
+        "value": 8,
+        "unit": "세",
+        "source_ref": "소득세법 제59조의2"
+      },
+      "child_relations": {
+        "value": [
+          "4",
+          "5",
+          "8"
+        ],
+        "unit": "관계코드",
+        "source_ref": "소득세법 제59조의2"
+      }
     }
   },
   "by_year": {
     "2026": {
-      "YE-09": {"caps": {"value": {"INS": 144000, "MED": 1050000, "EDU": 450000, "CARD": 3000000, "DON": 2000000}, "unit": "원", "source_ref": "소득세법 제59조의4"}}
+      "YE-09": {
+        "caps": {
+          "value": {
+            "INS": 144000,
+            "MED": 1050000,
+            "EDU": 450000,
+            "CARD": 3000000,
+            "DON": 2000000
+          },
+          "unit": "원",
+          "source_ref": "소득세법 제59조의4"
+        }
+      }
+    },
+    "2024": {
+      "YE-20": {
+        "child_credit_amounts": {
+          "value": {
+            "1": 150000,
+            "2": 350000
+          },
+          "unit": "원(자녀 수별)",
+          "source_ref": "소득세법 제59조의2"
+        },
+        "child_credit_extra": {
+          "value": 300000,
+          "unit": "원/명(2명 초과분)",
+          "source_ref": "소득세법 제59조의2"
+        }
+      }
     }
   }
 }

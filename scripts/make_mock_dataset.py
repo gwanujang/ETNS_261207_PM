@@ -4,7 +4,7 @@
 고객사·ESRM 요청 번호는 data/seed/esrm_mock_requests.json 의 모의 요청과 맞춰 두었다.
 
   01_정상_마바테크_C003_2026.xlsx      30명, 오류 0건 기대(중도 퇴사·연중 입사·다양한 가족 구성)
-  02_규칙별오류_마바테크_C003_2026.xlsx  16명, 직원마다 YE-01~YE-15 중 하나씩 주입
+  02_규칙별오류_마바테크_C003_2026.xlsx  21명, 직원마다 YE-01~YE-20 중 하나씩 주입(YE-16~20은 뒤 단계 연쇄 지적 포함)
   03_대용량_사아유통_C004_2026.xlsx     300명, 무작위 24건 주입(성능·목록 확인)
   04_전년도_가나상사_C001_2025.xlsx     2025 귀속(2025 기준값 사용), 2건 주입
   05_양식오류_시트누락.xlsx            '전년결과' 시트 없음 → 업로드 시 양식 오류
@@ -24,7 +24,8 @@ BASE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(BASE))
 
 from config.settings import SAMPLE_XLSX_DIR  # noqa: E402
-from scripts.make_sample_xlsx import CREDIT_RATE, Builder, rrn  # noqa: E402
+from app.services.inspection.checks import bracket  # noqa: E402
+from scripts.make_sample_xlsx import CREDIT_RATE, Builder, rrn, year_params  # noqa: E402
 
 OUT_DIR = SAMPLE_XLSX_DIR / "가상자료"
 CAPS = {
@@ -105,6 +106,19 @@ def clean_employee(b, no, *, family=True):
              prior_ratio=r.uniform(0.85, 1.15))
 
 
+def resettle(b, no):
+    """부양가족을 나중에 붙인 직원의 정산결과를 다시 계산(인적공제·자녀세액공제가 부양가족 시트와 맞도록)."""
+    old = b.res_row(no)
+    pr = next(p for p in b.prior if p["emp_no"] == no)
+    i, j = b.res.index(old), b.prior.index(pr)
+    ratio = pr["decided_tax"] / old["decided_tax"] if old["decided_tax"] else 1.0
+    b.res.remove(old)
+    b.prior.remove(pr)
+    b.settle(no, old["gross"], prepaid_delta=old["prepaid_tax"] - old["decided_tax"], prior_ratio=ratio)
+    b.res.insert(i, b.res.pop())
+    b.prior.insert(j, b.prior.pop())
+
+
 def recompute_settle(row):
     row["decided_tax"] = max(0, row["calc_tax"] - row["credit_total"])
     row["settle_tax"] = row["decided_tax"] - row["prepaid_tax"]
@@ -124,7 +138,7 @@ def build_clean():
 # ── 02 규칙별 ────────────────────────────────────────────────
 def build_rule_by_rule():
     b = YearBuilder("C003", seed=3002)
-    nos = [f"R{i:03d}" for i in range(1, 17)]
+    nos = [f"R{i:03d}" for i in range(1, 22)]
     for no in nos:
         clean_employee(b, no, family=False)
     b.res.clear()
@@ -155,9 +169,25 @@ def build_rule_by_rule():
     b.ded_row("R011", "MED").update({"spent": 1000000, "base": 1000000, "amount": 140000})
     b.note("R011", "공제내역", "YE-10", "의료비 100만원×15%=15만원인데 14만원 입력")
 
+    b.dependent("R017", "3", b.name(), 1984, female=True)
+    b.dependent("R021", "4", b.name(), 2015)
+    b.dependent("R021", "4", b.name(), 2017, female=True)
+    force = {"R016": {}, "R017": {"personal_total": 1500000}, "R018": {"earned_deduction": 11000000},
+             "R020": {"earned_credit": None}, "R021": {"child_credit": 250000}}
     for no in nos:
-        b.settle(no, b.rng.randrange(40000000, 90000001, 100000), prepaid_delta=b.rng.randrange(-300000, 300001, 1000),
-                 prior_ratio=0.2 if no == "R015" else b.rng.uniform(0.9, 1.1))
+        gross = b.rng.randrange(40000000, 90000001, 100000)
+        kw = dict(prepaid_delta=b.rng.randrange(-300000, 300001, 1000),
+                  prior_ratio=0.2 if no == "R015" else b.rng.uniform(0.9, 1.1))
+        f = dict(force.get(no, {}))
+        if no in ("R019", "R020"):     # 산출세액·세액공제를 틀린 방식으로 계산하려면 맞는 값을 먼저 구한다
+            probe = b.settle(no, gross)
+            b.res.pop()
+            b.prior.pop()
+            if no == "R019":
+                f["calc_tax"] = int(probe["tax_base"] * 0.15)
+            else:
+                f["earned_credit"] = bracket(probe["calc_tax"], year_params(b.ty)["YE-19"]["earned_credit_brackets"])
+        b.settle(no, gross, force=f, **kw)
     r = b.res_row("R012")
     r["credit_total"] += 10000
     recompute_settle(r)
@@ -170,6 +200,11 @@ def build_rule_by_rule():
     b.note("R015", "정산결과", "YE-14", "결정세액이 전년 대비 400% 급증(사유 확인 요청)")
     b.emp_row("R016")["tax_year"] = 2025
     b.note("R016", "직원정보", "YE-15", "직원정보 귀속연도 2025(문서는 2026)")
+    b.note("R017", "정산결과", "YE-17", "배우자 기본공제 Y인데 인적공제합계 150만원(본인만) → 이후 단계도 연쇄 지적(YE-11·12·18)")
+    b.note("R018", "정산결과", "YE-16", "근로소득공제 1,100만원(구간 산식과 다름) → 소득공제합계·과세표준 등 연쇄 지적")
+    b.note("R019", "정산결과", "YE-18", "산출세액을 과세표준 × 15% 단일세율로 계산 → 결정·차감세액 연쇄 지적")
+    b.note("R020", "정산결과", "YE-19", "근로소득세액공제에 총급여별 한도 미적용 → 세액공제합계·결정세액 연쇄 지적")
+    b.note("R021", "정산결과", "YE-20", "만 8세 이상 자녀 2명인데 자녀세액공제 25만원(1명 기준) → 세액공제합계 연쇄 지적")
     return b
 
 
@@ -186,12 +221,15 @@ def build_large():
         kind = menu[idx % len(menu)]
         if kind == "YE-01":
             b.dependent(no, "2", b.name(), 1950, income=2400000)
+            resettle(b, no)
             b.note(no, "부양가족", "YE-01", "배우자 부모 소득 240만원인데 기본공제 Y")
         elif kind == "YE-03":
             b.dependent(no, "5", b.name(), 2000)
+            resettle(b, no)
             b.note(no, "부양가족", "YE-03", "손자녀 등(코드 5) 만 26세인데 기본공제 Y")
         elif kind == "YE-07":
             b.dependent(no, "1", b.name(), 1963, senior="Y")
+            resettle(b, no)
             b.note(no, "부양가족", "YE-07", "만 63세 부모에 경로우대 Y")
         elif kind == "YE-09":
             med = b.ded_row(no, "MED")
@@ -270,7 +308,7 @@ FILES = [
     ("01_정상_마바테크_C003_2026.xlsx", build_clean, "C003 마바테크(가상)", 2026, "SR-2026-000105",
      "오류 0건 기대. 검사가 정상 파일을 오탐하지 않는지 확인"),
     ("02_규칙별오류_마바테크_C003_2026.xlsx", build_rule_by_rule, "C003 마바테크(가상)", 2026, "SR-2026-000106",
-     "YE-01~15 규칙별로 1명씩 오류. 카드·빨간 칸·자동 수정 확인"),
+     "YE-01~20 규칙별로 1명씩 오류. 카드·빨간 칸·자동 수정·세액 연쇄 재계산 확인"),
     ("03_대용량_사아유통_C004_2026.xlsx", build_large, "C004 사아유통(가상)", 2026, "SR-2026-000107",
      "300명 + 무작위 24건. 화면 속도·목록·정렬 확인"),
     ("04_전년도_가나상사_C001_2025.xlsx", build_prior_year, "C001 가나상사(가상)", 2025, "SR-2025-000201",

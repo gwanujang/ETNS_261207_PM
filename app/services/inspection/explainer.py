@@ -57,12 +57,26 @@ def template_text(f: dict) -> str:
         if kind == "rate":
             return f"{v.get('item')} 공제율이 기준 공제율과 다릅니다"
         return f"{v.get('item')} 공제금액이 공제대상금액 {won(v.get('base'))} × 공제율 {v.get('rate')}과 다릅니다"
+    chained = "(앞 단계 금액을 바로잡은 값 기준)" if v.get("chained") else ""
     if rid == "YE-11":
-        return "세액공제 합계가 공제내역 합산과 다릅니다" if kind == "credit" else "소득공제 합계가 항목 합산과 다릅니다"
+        return ("세액공제 합계가 공제내역·세액공제 항목 합산과 다릅니다" if kind == "credit"
+                else "소득공제 합계가 근로소득공제 + 인적공제 + 소득공제 항목 합산과 다릅니다") + chained
     if rid == "YE-12":
         return {"tax_base": "과세표준이 총급여 − 소득공제 합계와 다릅니다",
                 "decided": "결정세액이 산출세액 − 세액공제 합계와 다릅니다",
-                "settle": "차감징수세액이 결정세액 − 기납부세액과 다릅니다"}.get(kind, "세액 산식 오류")
+                "settle": "차감징수세액이 결정세액 − 기납부세액과 다릅니다"}.get(kind, "세액 산식 오류") + chained
+    if rid == "YE-16":
+        return f"근로소득공제가 총급여 {won(v.get('gross'))}에 구간별 공제율·한도를 적용한 값과 다릅니다"
+    if rid == "YE-17":
+        return (f"인적공제합계가 부양가족 시트 기준(기본공제 {v.get('basic_n')}명, 추가공제 {won(v.get('additional'))}) "
+                "계산값과 다릅니다")
+    if rid == "YE-18":
+        return f"산출세액이 과세표준 {won(v.get('tax_base'))}에 기본세율(누진 구간)을 적용한 값과 다릅니다" + chained
+    if rid == "YE-19":
+        return (f"근로소득세액공제가 산출세액 기준 공제액 {won(v.get('credit'))}과 총급여 기준 한도 {won(v.get('limit'))} 중 "
+                "적은 금액과 다릅니다") + chained
+    if rid == "YE-20":
+        return f"자녀세액공제가 공제 대상 자녀 {v.get('children')}명 기준 금액과 다릅니다"
     if rid == "YE-13":
         return {"required": f"필수값 '{v.get('column')}'이 비어 있습니다",
                 "rrn": v.get("problem", "주민등록번호 형식 오류"),

@@ -48,12 +48,12 @@
      "data": {"deductions": [
        {"emp_no": "T001", "item": "MED", "base": 1000000, "rate": 0.15, "amount": 150000},
        {"emp_no": "T001", "item": "CARD", "base": 1000000, "rate": 0.15, "amount": 150000}],
-              "results": [{"emp_no": "T001", "gross": 50000000, "earned_deduction": 12000000, "personal_total": 1500000,
-                           "income_ded_total": 13650000, "credit_total": 160000}]}},
+              "results": [{"emp_no": "T001", "gross": 50000000, "earned_deduction": 12250000, "personal_total": 1500000,
+                           "income_ded_total": 13900000, "credit_total": 160000}]}},
     {"key": "YE12-tax", "rule_id": "YE-12", "name": "결정·차감 세액 산식",
      "data": {"results": [{"emp_no": "T001", "gross": 50000000, "income_ded_total": 13650000, "tax_base": 36350000,
-                           "calc_tax": 3000000, "credit_total": 500000, "decided_tax": 2600000,
-                           "prepaid_tax": 2000000, "settle_tax": 600000}]}},
+                           "calc_tax": 4192500, "credit_total": 500000, "decided_tax": 3792500,
+                           "prepaid_tax": 2000000, "settle_tax": 1792500}]}},
     {"key": "YE13-format", "rule_id": "YE-13", "name": "주민번호·숫자 형식",
      "data": {"employees": [{"client_code": "C900", "emp_no": "T001", "rrn": "12345", "tax_year": 2026}],
               "results": [{"emp_no": "T001", "gross": "1,000,000"}]}},
@@ -61,6 +61,24 @@
      "data": {"results": [{"emp_no": "T001", "gross": 50000000, "decided_tax": 500000}],
               "prior": [{"emp_no": "T001", "gross": 48000000, "decided_tax": 100000}]}},
     {"key": "YE15-year", "rule_id": "YE-15", "name": "귀속연도 불일치",
-     "data": {"employees": [{"client_code": "C900", "emp_no": "T001", "rrn": "800101-1000001", "tax_year": 2025}]}}
+     "data": {"employees": [{"client_code": "C900", "emp_no": "T001", "rrn": "800101-1000001", "tax_year": 2025}]}},
+    {"key": "YE16-earned", "rule_id": "YE-16", "name": "근로소득공제 구간 산식",
+     "data": {"results": [{"emp_no": "T001", "gross": 50000000, "earned_deduction": 12000000}]}},
+    {"key": "YE17-personal", "rule_id": "YE-17", "name": "인적공제(경로우대 추가공제 누락)",
+     "data": {"dependents": [
+       {"emp_no": "T001", "relation": "0", "rrn": "800101-1000001", "basic": "Y"},
+       {"emp_no": "T001", "relation": "1", "rrn": "500101-1000002", "income": 0, "basic": "Y", "senior": "Y"}],
+              "results": [{"emp_no": "T001", "gross": 50000000, "personal_total": 3000000}]}},
+    {"key": "YE18-rate", "rule_id": "YE-18", "name": "산출세액 기본세율",
+     "data": {"results": [{"emp_no": "T001", "gross": 80000000, "tax_base": 60000000, "calc_tax": 9000000}]}},
+    {"key": "YE19-credit", "rule_id": "YE-19", "name": "근로소득세액공제 한도 미적용",
+     "data": {"results": [{"emp_no": "T001", "gross": 80000000, "calc_tax": 5000000, "earned_credit": 1825000}]}},
+    {"key": "YE20-child", "rule_id": "YE-20", "name": "자녀세액공제 자녀 수",
+     "data": {"dependents": [
+       {"emp_no": "T001", "relation": "0", "rrn": "800101-1000001", "basic": "Y"},
+       {"emp_no": "T001", "relation": "4", "rrn": "160101-3000005", "income": 0, "basic": "Y"},
+       {"emp_no": "T001", "relation": "4", "rrn": "140101-4000006", "income": 0, "basic": "Y"},
+       {"emp_no": "T001", "relation": "4", "rrn": "210101-3000007", "income": 0, "basic": "Y"}],
+              "results": [{"emp_no": "T001", "gross": 50000000, "child_credit": 250000}]}}
   ]
 }

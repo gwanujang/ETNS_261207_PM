@@ -52,6 +52,19 @@ def check_param_spec(params):
                         errors.append(f"{rid}.{k}.{ik}: 숫자가 아닙니다")
                     else:
                         vals.append(iv)
+            elif t == "brackets":
+                if not isinstance(v, list) or not v:
+                    errors.append(f"{rid}.{k}: 구간표(목록)여야 합니다")
+                    continue
+                prev = None
+                for i, b in enumerate(v):
+                    if not isinstance(b, dict) or any(isinstance(b.get(x), bool) or not isinstance(b.get(x), (int, float))
+                                                      for x in ("over", "base", "rate")):
+                        errors.append(f"{rid}.{k}[{i}]: over·base·rate 숫자가 필요합니다")
+                        break
+                    if prev is not None and b["over"] <= prev:
+                        errors.append(f"{rid}.{k}[{i}]: 구간 시작값이 오름차순이 아닙니다")
+                    prev = b["over"]
             elif t == "object" and not isinstance(v, dict):
                 errors.append(f"{rid}.{k}: 객체여야 합니다")
             elif t == "array" and not isinstance(v, list):

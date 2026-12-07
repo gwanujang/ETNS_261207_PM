@@ -55,12 +55,12 @@ def _evaluate(conn, path, tax_year=2026):
                            prior_params=versions.prior_active_params(conn, tax_year), other_dependents={})
 
 
-def test_all_15_rules_fire_and_deterministic(conn, sample_xlsx):
+def test_all_20_rules_fire_and_deterministic(conn, sample_xlsx):
     p = sample_xlsx["연말정산_C001_2026.xlsx"]
     a = _evaluate(conn, p)
     b = _evaluate(conn, p)
     assert engine.result_hash(a) == engine.result_hash(b)
-    assert {f["rule_id"] for f in a} == {f"YE-{i:02d}" for i in range(1, 16)}
+    assert {f["rule_id"] for f in a} == {f"YE-{i:02d}" for i in range(1, 21)}
     for f in a:
         assert f["sheet"] and f["cell"] and f["description"]
 

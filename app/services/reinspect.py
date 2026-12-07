@@ -31,7 +31,9 @@ def affected_documents(conn, tax_year, changed_rules):
         if last is None:
             continue
         snap = loads(last["rule_snapshot"], {}).get("rules", {})
-        if any(r in snap for r in changed_rules):
+        used = [r for r in changed_rules if r in snap]       # 직전 검수에 쓰인 룰의 기준이 바뀜
+        added = [r for r in changed_rules if r not in snap]  # 그때 없던 룰이 새로 생김
+        if used or added:
             out.append((d, last))
     return out
 
