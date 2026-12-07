@@ -75,7 +75,7 @@ def admin(app):
 @pytest.fixture()
 def operator(app):
     c = app.test_client()
-    c.tok = login(c, "operator", "operator1234!", "Oper-pass-9876!")
+    c.tok = login(c, "operator", "1234")
     return c
 
 

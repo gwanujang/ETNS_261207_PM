@@ -13,7 +13,7 @@ cd "C:\Users\etners\Desktop\(프로젝트) 페이롤 자동화"
 
 브라우저에서 http://127.0.0.1:5000 을 엽니다.
 
-- 초기 계정: 관리자 `admin` / `1234`(바로 사용), 담당자 `operator`(첫 로그인 때 비밀번호 변경). 비밀번호는 4자 이상. 목록은 `data/seed/users.json`.
+- 초기 계정: 관리자 `admin` / `1234`, 담당자 `operator` / `1234`(비밀번호 변경 강제 없음, 4자 이상). 목록은 `data/seed/users.json`. 배포본(Vercel)은 환경 변수 `ADMIN_PASSWORD`·`OPERATOR_PASSWORD`로 서버 시작 때 맞춥니다.
 - DB와 업로드 파일을 모두 지우고 다시 시작하려면 `scripts\init_db.py --reset` 를 실행합니다.
 - 시연용 과거 이력(2024~2026 개정 수집, 문서 4건 검수·수정·되돌리기·자동 수정, 변경안 차단→반영, 샘플값 검증, ESRM 기록)을
   채우려면 `scripts\seed_demo.py` 를 실행합니다. 기존 데이터는 지워집니다. 서버가 켜져 있으면 먼저 끕니다.

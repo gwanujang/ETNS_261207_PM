@@ -12,8 +12,8 @@
       "username": "operator",
       "display_name": "담당자",
       "role": "operator",
-      "password": "operator1234!",
-      "must_change": true
+      "password": "1234",
+      "must_change": false
     }
   ]
 }
