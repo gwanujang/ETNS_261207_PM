@@ -128,13 +128,24 @@ def test_reinspect_is_next_round_after_close(operator, admin, conn, sample_xlsx)
     impact.close_document(conn, _doc(conn, a), "test")
     conn.commit()
     new_file = _changed(sample_xlsx, "연말정산_C002_2026.xlsx")
-    # 마감된 문서: 재검수 파일은 마감 해제 후에만
-    _upload_to(operator, conn, sample_xlsx, "연말정산_C002_2026.xlsx", re_req, data=new_file)
-    assert "관리자가 문서 화면에서 마감을 해제한 뒤" in _page(operator, f"/work/{a}")
-    assert _api(admin, f"/api/docs/{a}/reopen", {"reason": "고객사 재검수 요청"})["ok"]
+    # 마감된 문서에 재검수 파일: 기본(내부 결재 끔)은 담당자 업로드로 마감이 풀리고 다음 회차 새 판으로 들어간다
     r = _upload_to(operator, conn, sample_xlsx, "연말정산_C002_2026.xlsx", re_req, data=new_file)
     assert r.headers["Location"].endswith(f"/work/{a}") and "연말정산 재검수:" in _page(operator, f"/work/{a}")
-    assert _doc(conn, a)["latest_request_no"] == re_req
+    assert _doc(conn, a)["latest_request_no"] == re_req and _doc(conn, a)["closed_at"] is None
+    assert conn.execute("SELECT 1 FROM audit_logs WHERE action='DOCUMENT_REOPEN' AND target_id=?", (str(a),)).fetchone()
+    # 내부 결재를 켜면: 업로드는 운영 권한자에게 마감 해제 요청으로 바뀐다
+    from app.services import settings_service
+    settings_service.set_value(conn, "approval_required", True)
+    impact.close_document(conn, _doc(conn, a), "test", force=True)
+    conn.execute("UPDATE documents SET latest_request_no=NULL WHERE id=?", (a,))
+    conn.commit()
+    _upload_to(operator, conn, sample_xlsx, "연말정산_C002_2026.xlsx", re_req, data=_changed(sample_xlsx, "연말정산_C002_2026.xlsx"))
+    assert "관리자에게 마감 해제를 요청했습니다" in _page(operator, f"/work/{a}")
+    assert _doc(conn, a)["unlock_requested_at"] and _doc(conn, a)["latest_request_no"] is None
+    home = _page(admin, "/work")
+    assert "결재 대기" in home and "마감 해제 요청" in home and f"/work/{a}" in home
+    assert _api(admin, f"/api/docs/{a}/reopen", {"reason": "고객사 재검수 요청"})["ok"]
+    assert _doc(conn, a)["unlock_requested_at"] is None
     assert conn.execute("SELECT COUNT(*) FROM documents WHERE client_code='C002' AND deleted_at IS NULL").fetchone()[0] == 1
     assert conn.execute("SELECT 1 FROM esrm_outbox WHERE request_no=? AND event_type='INSPECTION_REQUESTED'", (re_req,)).fetchone()
 

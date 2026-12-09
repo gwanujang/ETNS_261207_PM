@@ -104,6 +104,9 @@ def test_client_request_and_mixed_targets_rejected(operator, conn, sample_xlsx):
 
 
 def test_admin_review_accept_reject(operator, admin, conn, sample_xlsx):
+    from app.services import settings_service
+    settings_service.set_value(conn, "approval_required", True)      # 내부 결재 사용 시의 흐름
+    conn.commit()
     doc_id = _upload(operator, conn, sample_xlsx)
     st = _state(operator, doc_id)
     f = next(x for x in st["findings"] if x["issue"]["owner"] == "operator" and x["stage"] == 2)
@@ -112,7 +115,7 @@ def test_admin_review_accept_reject(operator, admin, conn, sample_xlsx):
     assert not _api(operator, url, {"status": "admin_review"})["ok"]            # 이유 필수
     assert _api(operator, url, {"status": "admin_review", "note": "산식 예외 해당 여부 판단 필요"})["ok"]
     no = _api(operator, url, {"status": "accepted", "note": "괜찮음"})
-    assert not no["ok"] and "관리자만" in no["error"]
+    assert not no["ok"] and "운영 권한자만" in no["error"]
     assert not _api(admin, url, {"status": "accepted"})["ok"]                   # 사유 필수
     r = _api(admin, url, {"status": "accepted", "note": "회사 규정상 예외 적용 확인"})
     assert r["ok"]

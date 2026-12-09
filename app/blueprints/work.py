@@ -2,7 +2,7 @@
 from flask import Blueprint, abort, flash, g, jsonify, redirect, render_template, request, send_file, url_for
 import io
 
-from app.blueprints.auth import actor, admin_required
+from app.blueprints.auth import actor, admin_required, decide_required
 
 from app.db import now_str
 from app.db import get_db, loads, one, rows
@@ -32,12 +32,23 @@ def _requests(conn):
 # ── 화면 ─────────────────────────────────────────────────
 @bp.route("/work")
 def start():
+    """첫 화면(모두 같은 작업 화면): 기준 확인 필요(결정 권한자) · 결재 대기(내부 결재 중 운영 권한자) · 새 작업 · 급한 순서
+    · 팀 현황(운영 권한자). 운영 권한자는 ?view=담당자아이디 로 그 담당자의 급한 순서를 볼 수 있다."""
     conn = get_db()
-    from app.services import resume
-    recent, urgent_total = resume.urgent(conn, g.user, limit=8)
+    from app.services import admin_home, resume
+    is_admin = g.user["role"] == "admin"
+    view_user = None
+    if is_admin and request.args.get("view"):
+        view_user = one(conn, "SELECT * FROM users WHERE username=? AND role='operator'", (request.args["view"],))
+    who = view_user or g.user
+    recent, urgent_total = resume.urgent(conn, who, limit=8)
+    home = None if view_user else admin_home.build(conn, g.user)
+    view_clients = [r["client_code"] for r in rows(conn, "SELECT client_code FROM user_clients WHERE user_id=? ORDER BY client_code",
+                                                    (view_user["id"],))] if view_user else []
     years = sorted(versions.tax_years(conn), reverse=True)
-    onboard = workspace.get_prefs(conn, g.user["id"], "onboarded") is None
-    return render_template("work_start.html", reqs=_requests(conn), years=years, recent=recent, urgent_total=urgent_total, onboard=onboard)
+    onboard = not view_user and workspace.get_prefs(conn, g.user["id"], "onboarded") is None
+    return render_template("work_start.html", reqs=_requests(conn), years=years, recent=recent, urgent_total=urgent_total,
+                           onboard=onboard, home=home, view_user=view_user, view_clients=view_clients)
 
 
 @bp.route("/work/upload", methods=["POST"])
@@ -56,6 +67,15 @@ def upload():
         flash(str(e), "error")
         return redirect(url_for("work.start"))
     # 고객사·귀속연도 1건 = 문서 1개: 이미 문서가 있으면(재검수 포함) 그 문서의 새 판으로 넣는다
+    if existing and existing["closed_at"] and documents.request_kind(req) == "reinspect":
+        why = f"{req['request_type']} 요청({request_no}) 파일 도착"
+        if not access.can_decide(conn, g.user):              # 내부 결재 사용 중: 운영 권한자에게 마감 해제 요청
+            impact.request_unlock(conn, existing, actor(), why)
+            conn.commit()
+            flash("마감된 문서라 아직 넣지 않았습니다. 관리자에게 마감 해제를 요청했습니다 — 해제되면 이 파일을 다시 올려 주세요.", "error")
+            return redirect(url_for("work.doc", doc_id=existing["id"]))
+        impact.reopen_document(conn, existing, actor(), why)  # 재검수 = 다음 회차: 마감을 풀고 새 판으로 넣는다
+        existing = one(conn, "SELECT * FROM documents WHERE id=?", (existing["id"],))
     if existing:
         try:
             r = documents.add_version(conn, existing, f.filename, data, actor(), request_no=request_no)
@@ -349,7 +369,7 @@ def api_issue_status(doc_id, issue_id):
     data = request.get_json(silent=True) or {}
     return _mutate(doc_id, lambda conn, d: issues.transition(conn, d["id"], issue_id, data.get("status", ""), actor(),
                                                              (data.get("note") or "")[:500] or None,
-                                                             is_admin=g.user["role"] == "admin") and None, closed_ok=True)
+                                                             is_admin=access.can_decide(conn, g.user)) and None, closed_ok=True)
 
 
 @bp.route("/api/docs/<int:doc_id>/close", methods=["POST"])
@@ -366,8 +386,18 @@ def api_close(doc_id):
     return _mutate(doc_id, fn, closed_ok=True)
 
 
+@bp.route("/api/docs/<int:doc_id>/unlock-request", methods=["POST"])
+def api_unlock_request(doc_id):
+    data = request.get_json(silent=True) or {}
+
+    def fn(conn, d):
+        impact.request_unlock(conn, d, actor(), data.get("reason"))
+        d.update(one(conn, "SELECT * FROM documents WHERE id=?", (d["id"],)))
+    return _mutate(doc_id, fn, closed_ok=True)
+
+
 @bp.route("/api/docs/<int:doc_id>/reopen", methods=["POST"])
-@admin_required
+@decide_required
 def api_reopen(doc_id):
     data = request.get_json(silent=True) or {}
 

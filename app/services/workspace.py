@@ -215,7 +215,9 @@ def state(conn, document, actor=None):
     return {
         "document": {"id": document["id"], "name": document["original_name"], "request_no": document["esrm_request_no"],
                      "client_code": document["client_code"], "tax_year": document["tax_year"], "revision": ver,
-                     "closed_at": document.get("closed_at"), "closed_by": document.get("closed_by")},
+                     "closed_at": document.get("closed_at"), "closed_by": document.get("closed_by"),
+                     "unlock_requested_at": document.get("unlock_requested_at"),
+                     "unlock_requested_by": document.get("unlock_requested_by"), "unlock_reason": document.get("unlock_reason")},
         "corrections": impact.corrections(conn, document["id"]),
         "version": {"id": version["id"], "label": version["label"], "is_latest": not newer_versions(conn, document, version)},
         "notice": len(newer_versions(conn, document, version)),

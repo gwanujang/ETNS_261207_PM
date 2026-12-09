@@ -27,6 +27,18 @@ def load_user():
     return None
 
 
+def decide_required(fn):
+    """결정(예외 처리·마감 해제·기준 확인) 권한: 내부 결재를 끄면 담당자 누구나, 켜면 운영 권한자만."""
+    @wraps(fn)
+    def wrapper(*a, **kw):
+        from app.db import get_db
+        from app.services import access
+        if not g.user or not access.can_decide(get_db(), g.user):
+            abort(403)
+        return fn(*a, **kw)
+    return wrapper
+
+
 def admin_required(fn):
     @wraps(fn)
     def wrapper(*a, **kw):

@@ -105,7 +105,7 @@ def _auto_apply(conn, pid):
     if result.get("status") == "applied":
         notify.send(conn, "auto_applied", "기준 자동 반영 - 사후 확인 요청(24시간 내)",
                     f"변경안 #{pid}가 구조화 원천 값으로 자동 반영되었습니다. 내용을 확인하세요.", link=f"/proposals/{pid}",
-                    target_role="admin")
+                    target_role="all")
 
 
 def create_verification(conn, tax_year, entries, actor, note=None):

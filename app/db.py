@@ -102,7 +102,9 @@ CREATE OR REPLACE TRIGGER params_immutable BEFORE UPDATE OR DELETE ON rule_param
 # 처음 스키마 이후에 더한 칼럼: (테이블, 칼럼, 타입). 이미 있는 DB에도 한 번만 더한다.
 ADDED_COLUMNS = [("documents", "deleted_at", "TEXT"), ("documents", "deleted_by", "TEXT"), ("issues", "emp_hash", "TEXT"),
                  ("users", "disabled_at", "TEXT"), ("documents", "closed_at", "TEXT"), ("documents", "closed_by", "TEXT"),
-                 ("documents", "latest_request_no", "TEXT"), ("esrm_mock_requests", "tax_year", "INTEGER")]
+                 ("documents", "latest_request_no", "TEXT"), ("esrm_mock_requests", "tax_year", "INTEGER"),
+                 ("documents", "unlock_requested_at", "TEXT"), ("documents", "unlock_requested_by", "TEXT"),
+                 ("documents", "unlock_reason", "TEXT")]
 
 
 def _missing_columns(conn):

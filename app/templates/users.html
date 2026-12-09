@@ -2,7 +2,7 @@
 {% block title %}사용자·고객사 배정{% endblock %}
 {% block content %}
 <h1>사용자·고객사 배정</h1>
-<p class="muted small" style="margin-top:-10px">담당자는 배정된 고객사의 문서·오류·요청만 봅니다(목록·작업 화면·다운로드·알림 모두). 관리자는 전체를 봅니다. 배정되지 않은 문서를 열려고 하면 "없는 문서"로 답하고 감사 로그에 남깁니다.</p>
+<p class="muted small" style="margin-top:-10px">모두 연말정산 담당자입니다. 담당자는 배정된 고객사의 문서·오류·요청만 봅니다(목록·작업 화면·다운로드·알림 모두). 운영 권한이 있으면 전체 고객사를 보고 사용자·설정·감사 로그·기준 DB를 관리합니다. 배정되지 않은 문서를 열려고 하면 "없는 문서"로 답하고 감사 로그에 남깁니다.</p>
 
 <table>
   <thead><tr><th>사용자</th><th>권한</th><th>배정 고객사</th><th>상태</th><th></th></tr></thead>
@@ -15,7 +15,7 @@
         <input type="hidden" name="act" value="save">
         <select name="role" {{ 'disabled' if u.id == current_user.id }}>
           <option value="operator" {{ 'selected' if u.role == 'operator' }}>담당자</option>
-          <option value="admin" {{ 'selected' if u.role == 'admin' }}>관리자</option>
+          <option value="admin" {{ 'selected' if u.role == 'admin' }}>담당자 + 운영 권한</option>
         </select>
         {% if u.role == 'admin' %}<span class="small muted">전체 고객사</span>
         {% else %}
@@ -44,7 +44,7 @@
       <div class="kv">
         <div>아이디</div><div><input type="text" name="username" maxlength="40" placeholder="영문·숫자" required></div>
         <div>이름</div><div><input type="text" name="display_name" maxlength="40" required></div>
-        <div>권한</div><div><select name="role"><option value="operator">담당자</option><option value="admin">관리자</option></select></div>
+        <div>권한</div><div><select name="role"><option value="operator">담당자</option><option value="admin">담당자 + 운영 권한</option></select></div>
         <div>고객사</div><div>{% for c, n in clients.items() %}<label class="small" style="margin-right:8px"><input type="checkbox" name="clients" value="{{ c }}"> {{ n }}</label>{% endfor %}</div>
       </div>
       <p class="small muted">임시 비밀번호가 한 번만 표시되고, 첫 로그인 때 바꾸게 됩니다. 실제 메일은 보내지 않습니다.</p>
@@ -59,7 +59,7 @@
       <tbody>
       {% for c, n in clients.items() %}
       <tr><td>{{ n }} <span class="small muted mono">{{ c }}</span></td>
-        <td>{% if by_client[c] %}{{ by_client[c]|join(', ') }}{% else %}<span class="badge warn">없음 · 관리자만 볼 수 있음</span>{% endif %}</td></tr>
+        <td>{% if by_client[c] %}{{ by_client[c]|join(', ') }}{% else %}<span class="badge warn">없음 · 운영 권한자만 볼 수 있음</span>{% endif %}</td></tr>
       {% endfor %}
       </tbody>
     </table>

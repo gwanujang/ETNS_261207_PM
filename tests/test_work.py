@@ -39,7 +39,7 @@ def test_operator_sees_three_menus(operator):
     html = r.data.decode()
     assert "무엇부터 할까요?" in html                      # 첫 화면 = 작업 시작
     assert [t.strip() for t in _nav(html)] == ["작업", "내 문서", "기준 변경 소식"]
-    assert "관리 ▾" not in html
+    assert "운영 ▾" not in html
     assert "세 단계면 끝납니다" in html                    # 첫 로그인 3단계 안내
     assert _api(operator, "/api/onboarded", {})["ok"]
     assert "세 단계면 끝납니다" not in operator.get("/work").data.decode()   # 한 번만
@@ -150,8 +150,8 @@ def test_stage_split(operator, conn, sample_xlsx):
 # 6. 관리자: 관리 메뉴 + 기존 변경안·기준 DB 동작
 def test_admin_menu_and_existing_features(admin, operator):
     html = admin.get("/work").data.decode()
-    assert "관리 ▾" in html
-    for label in ("변경안 승인", "기준 DB", "설정", "감사 로그"):
+    assert "운영 ▾" in html
+    for label in ("변경안", "기준 DB", "설정", "감사 로그"):
         assert label in html
     assert admin.get("/proposals/").status_code == 200
     rules = admin.get("/rules").data.decode()

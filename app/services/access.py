@@ -18,6 +18,16 @@ def is_admin(user):
     return bool(user) and user["role"] == "admin"
 
 
+def approval_required(conn):
+    from app.services import settings_service
+    return bool(settings_service.get(conn, "approval_required"))
+
+
+def can_decide(conn, user):
+    """예외 처리·마감 해제·정정 검토·기준 확인을 직접 할 수 있는가. 내부 결재를 끄면(기본) 담당자 누구나, 켜면 운영 권한자만."""
+    return bool(user) and (is_admin(user) or not approval_required(conn))
+
+
 def allowed_clients(conn, user):
     """→ None(제한 없음, 관리자) 또는 고객사 코드 집합."""
     if is_admin(user):

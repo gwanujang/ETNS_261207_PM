@@ -48,7 +48,7 @@ def create_app(test_config: dict = None) -> Flask:
 
     @app.context_processor
     def inject():
-        from app.services import notify, settings_service, todo
+        from app.services import access, notify, settings_service, todo
         from app.services.fixing.safety import REASON_LABEL
         from app.services.inspection.explainer import fmt_value
         user = g.get("user")
@@ -58,7 +58,8 @@ def create_app(test_config: dict = None) -> Flask:
                 "fmt_value": fmt_value, "app_settings": settings_service.get_all(conn),
                 "today": settings_service.today(conn).isoformat(), "is_demo_site": bool(os.environ.get("VERCEL")),
                 "todo": todo.build(conn, user) if user else {"urgent": [], "next": [], "count": 0},
-                "law_toasts": notify.toasts(conn, user)}
+                "law_toasts": notify.toasts(conn, user),
+                "can_decide": access.can_decide(conn, user), "approval_required": access.approval_required(conn)}
 
     @app.template_filter("won")
     def _won(v):

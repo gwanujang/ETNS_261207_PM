@@ -147,9 +147,17 @@ def test_operator_cannot_use_admin_pages(operator):
     for url in ("/settings", "/regression", "/audit"):
         assert operator.get(url).status_code == 403, url
     assert operator.post("/rulesets/version/1/rollback", data={"_csrf": operator.tok}).status_code == 403
-    for url in ("/rules", "/proposals/"):
-        assert operator.get(url).status_code == 403, url
+    assert operator.get("/rules").status_code == 403                 # 기준 DB 운영은 운영 권한
+    assert operator.get("/proposals/").status_code == 200            # 변경안 확인은 담당자 누구나(내부 결재 끔)
     assert operator.get("/work").status_code == 200
+
+
+def test_approval_setting_restricts_decisions(operator, conn):
+    from app.services import settings_service
+    settings_service.set_value(conn, "approval_required", True)
+    conn.commit()
+    assert operator.get("/proposals/").status_code == 403            # 내부 결재 중: 운영 권한자만
+    assert operator.post("/api/docs/1/reopen", json={"reason": "x"}, headers={"X-CSRF-Token": operator.tok}).status_code == 403
 
 
 def test_login_required(app):

@@ -197,13 +197,31 @@ def close_document(conn, document, actor, force=False):
     return left
 
 
+def request_unlock(conn, document, actor, reason):
+    """담당자: 마감된 문서의 마감 해제를 관리자에게 요청한다(재검수 파일 도착 등). 관리자 첫 화면 '결정 대기'에 올라간다."""
+    if not document["closed_at"]:
+        raise CloseError("마감되지 않은 문서입니다")
+    reason = (reason or "").strip()[:500]
+    if not reason:
+        raise CloseError("마감 해제가 필요한 이유를 적어 주세요")
+    if document.get("unlock_requested_at"):
+        return False
+    conn.execute("UPDATE documents SET unlock_requested_at=?, unlock_requested_by=?, unlock_reason=? WHERE id=?",
+                 (now_str(), actor, reason, document["id"]))
+    audit.log(conn, actor, "DOCUMENT_UNLOCK_REQUEST", "document", document["id"], {"reason": reason})
+    notify.send(conn, "unlock_request", f"마감 해제 요청: {document['original_name']}", f"{actor} · {reason}",
+                link=f"/work/{document['id']}", target_role="admin")
+    return True
+
+
 def reopen_document(conn, document, actor, reason, rerun=False):
     """관리자: 마감 해제. rerun이면 지금 활성 기준으로 다시 검수하고, 열린 정정 검토 이슈를 '해결'로 닫는다."""
     if not document["closed_at"]:
         raise CloseError("마감되지 않은 문서입니다")
     if not (reason or "").strip():
         raise CloseError("마감 해제 사유를 적어 주세요")
-    conn.execute("UPDATE documents SET closed_at=NULL, closed_by=NULL WHERE id=?", (document["id"],))
+    conn.execute("UPDATE documents SET closed_at=NULL, closed_by=NULL, unlock_requested_at=NULL, unlock_requested_by=NULL, "
+                 "unlock_reason=NULL WHERE id=?", (document["id"],))
     audit.log(conn, actor, "DOCUMENT_REOPEN", "document", document["id"], {"reason": reason, "rerun": bool(rerun)})
     if rerun:
         from app.services import workspace

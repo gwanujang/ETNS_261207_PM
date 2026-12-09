@@ -1,7 +1,7 @@
 {% extends "base.html" %}{% import "_m.html" as m with context %}
 {% block title %}변경안 #{{ p.id }}{% endblock %}
 {% block content %}
-{% set editable = current_user.role == 'admin' and p.status in ('draft', 'blocked') %}
+{% set editable = can_decide and p.status in ('draft', 'blocked') %}
 <p><a href="{{ url_for('proposals.index') }}">← 변경안 목록</a></p>
 <h1>변경안 #{{ p.id }} {{ m.pstatus(p.status) }}</h1>
 <div class="panel">

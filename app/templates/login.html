@@ -9,32 +9,16 @@
   <div class="eyebrow">연말정산 검수 · 세법 개정 추적</div>
   <h1>세법 변경은 빠르게, 연말정산 검수는 정확하게</h1>
   <p class="lead">개정 법령을 단계별로 추적해 기준에 반영하고, 연말정산 엑셀의 오류를 근거와 함께 찾아 고칩니다.</p>
-  <div class="ask">어떤 역할로 시작하시나요?</div>
-
-  <div class="role-cards">
-    <button type="button" class="role-card" data-user="operator">
-      <div class="ic">🧾</div>
-      <h3>담당자</h3>
-      <p>연말정산 엑셀을 올려 검수하고, 제안된 수정을 확인해 반영합니다. 수정 이력과 ESRM 기록을 확인할 수 있습니다.</p>
-      <div class="go" style="color:var(--brand)">담당자로 시작하기 →</div>
-    </button>
-    <button type="button" class="role-card admin" data-user="admin">
-      <div class="ic">🏢</div>
-      <h3>관리자</h3>
-      <p>세법 개정을 추적하고 룰 변경안을 승인합니다. 기준 버전·회귀 테스트·롤백과 전체 설정을 관리합니다.</p>
-      <div class="go">관리자로 시작하기 →</div>
-    </button>
-  </div>
-
-  <form method="post" class="login-box panel{{ ' show' if request.method == 'POST' }}" id="login-box">{{ m.csrf() }}
-    <h2 style="margin-top:0" id="login-title">로그인</h2>
+  <form method="post" class="login-box panel show" id="login-box">{{ m.csrf() }}
+    <h2 style="margin-top:0" id="login-title">담당자 로그인</h2>
+    <p class="small muted" style="margin:-6px 0 8px">모두 같은 작업 화면으로 시작합니다. 운영 권한이 있는 계정은 팀 현황과 운영 메뉴가 더 보입니다.</p>
     <label>아이디<input type="text" name="username" id="username" required autocomplete="username" value="{{ request.form.get('username', '') }}"></label>
     <label>비밀번호<input type="password" name="password" id="password" required autocomplete="current-password"></label>
     <button class="btn primary">로그인</button>
   </form>
 
   <p class="auth-note">{% if is_demo_site %}공개 데모 사이트입니다. 가상 데이터만 쓰며, 서버가 다시 시작되면 처음 상태로 돌아갑니다.
-    {% else %}초기 계정: 관리자 admin / 1234 · 담당자 operator / 1234<br>
+    {% else %}초기 계정: admin / 1234(운영 권한) · operator / 1234<br>
     이 페이지는 내 PC(127.0.0.1)에서만 열립니다.{% endif %}</p>
 </div>
 <script>

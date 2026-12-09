@@ -31,7 +31,8 @@ DISCLAIMER = "본 서비스는 검수 보조 도구이며 최종 판단과 책�
 DEFAULT_SETTINGS = {
     "tracked_laws": ["소득세법", "소득세법 시행령", "소득세법 시행규칙", "조세특례제한법", "조세특례제한법 시행령"],
     "notify_stages": ["detected", "candidate", "passed", "confirmed", "effective", "closed"],
-    "auto_apply_enabled": False,
+    "auto_apply_enabled": True,
+    "approval_required": False,   # 내부 결재: 켜면 예외 처리·마감 해제·기준 확인을 운영 권한자만 결정
     "fix_mode": "confirm",
     "auto_fix_rules": ["YE-08", "YE-09", "YE-10", "YE-11", "YE-12", "YE-13"],
     "auto_fix_amount_threshold": 100000,

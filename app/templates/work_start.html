@@ -42,6 +42,29 @@
   .rs-why { font-size: 13px; margin-bottom: 4px; }
   .rs-act .also { display: block; font-weight: 400; color: #6b7280; font-size: 12px; }
   @media (max-width: 900px) { .rs-row { grid-template-columns: 34px 1fr; gap: 8px 12px; } .rs-mid, .rs-act { grid-column: 2; } .rs-act { text-align: left; } }
+  .adm-sec { margin-top: 22px; }
+  .std-strip { margin: 0 0 22px; padding: 16px 18px; background: #fffaf3; border: 1px solid #fde3c8; border-radius: 16px; }
+  .std-strip .dec-item.wide:last-child { margin-bottom: 0; }
+  .cnt-pill { display: inline-grid; place-items: center; min-width: 24px; height: 22px; padding: 0 7px; border-radius: 11px; background: #eef0f3;
+              color: #4b5563; font-size: 13px; font-weight: 800; vertical-align: middle; }
+  .cnt-pill.hot { background: var(--brand); color: #fff; }
+  .dec-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+  @media (max-width: 1000px) { .dec-grid { grid-template-columns: 1fr; } }
+  .dec-card { background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 16px; display: flex; flex-direction: column; gap: 8px; }
+  .dec-h { display: flex; align-items: center; gap: 8px; font-size: 15px; }
+  .dec-item { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px;
+              color: inherit; background: #fffaf7; }
+  .dec-item:hover, .dec-item:focus-visible { border-color: var(--brand-soft); text-decoration: none; }
+  .dec-item .small { grid-column: 1; }
+  .dec-item .go { grid-row: 1 / span 2; grid-column: 2; align-self: center; font-weight: 700; color: var(--brand-dark); font-size: 13px; }
+  .dec-item.wide { background: #fff; margin-bottom: 8px; }
+  .dec-empty { color: #9ca3af; font-size: 13px; padding: 8px 2px; }
+  table.team { width: 100%; background: #fff; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+  table.team td, table.team th { vertical-align: middle; }
+  .rs-bar.mini { display: inline-block; width: 70px; height: 6px; margin-right: 6px; vertical-align: middle; }
+  .adm-more { margin-top: 18px; background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 12px 16px; }
+  .adm-more summary { cursor: pointer; font-weight: 700; font-size: 15px; }
+  .adm-more .resume { margin-top: 12px; }
   .onb-back { position: fixed; inset: 0; background: rgba(20,24,36,.45); display: flex; align-items: center; justify-content: center; z-index: 50; }
   .onb { background: #fff; border-radius: 20px; padding: 30px; width: min(720px, 92vw); box-shadow: 0 20px 60px rgba(0,0,0,.25); }
   .onb ol { list-style: none; padding: 0; margin: 20px 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
@@ -51,12 +74,7 @@
   @media (max-width: 700px) { .onb ol { grid-template-columns: 1fr; } }
 </style>
 
-<div class="start-head">
-  <div class="eyebrow">연말정산 작업</div>
-  <h1>무엇부터 할까요?</h1>
-  <p class="muted" style="margin:0">엑셀을 올리거나 화면에서 입력하면, 오른쪽에 틀린 곳·이유·고칠 값이 바로 나옵니다. 기준은 뒤에서 최신 상태로 유지됩니다.</p>
-</div>
-
+{% macro upload_cards() %}
 <div class="start-grid">
   <div class="start-card main">
     <div class="ic">📤</div>
@@ -86,12 +104,13 @@
   </div>
 
 </div>
-
+{% endmacro %}
+{% macro urgent_list(items, total, title=None) %}
 <section class="resume" aria-labelledby="resume-title">
-  <div class="resume-head"><h2 id="resume-title">이어서 검수 · 급한 순서</h2>
+  <div class="resume-head"><h2 id="resume-title">{{ title or "이어서 검수 · 급한 순서" }}</h2>
     <span class="small muted" title="기한 지난 요청 → 회신 반영 → 세법 변경 재검토 → 관리자 검토 → 남은 오류 많은 문서 → 검수 전">우선순위: 기한 지남 › 회신 반영 › 세법 재검토 › 남은 오류</span>
     <span class="spacer"></span><a href="{{ url_for('work.my_documents') }}" class="small">내 문서 전체 보기 →</a></div>
-  {% for d in recent %}{% set p = d.p %}{% set t = d.top %}
+  {% for d in items %}{% set p = d.p %}{% set t = d.top %}
   <a class="rs-row lv-{{ t.key }}" href="{{ d.link }}" aria-label="우선순위 {{ d.rank }}위, {{ t.label }} {{ t.detail }}. {{ d.client_name or d.client_code }} {{ d.tax_year }}년 {{ d.request_type or "연말정산" }}, 문서 {{ d.id }}번{% if p.pct is not none %}, 진행률 {{ p.pct }}%{% endif %}. 열기">
     <span class="rs-rank" aria-hidden="true">{{ d.rank }}</span>
     <div>
@@ -111,9 +130,87 @@
     </div>
     <div class="rs-act">열기 →</div>
   </a>
-  {% else %}<div class="empty">지금 급한 일이 없습니다. 새 요청은 위에서 시작하세요.</div>{% endfor %}
-  {% if urgent_total > recent|length %}<div class="small muted" style="margin-top:4px">급한 일이 있는 문서 {{ urgent_total }}개 중 상위 {{ recent|length }}개 · <a href="{{ url_for('work.my_documents') }}">전체 보기</a></div>{% endif %}
+  {% else %}<div class="empty">지금 급한 일이 없습니다.{% if not title %} 새 요청은 위에서 시작하세요.{% endif %}</div>{% endfor %}
+  {% if total > items|length %}<div class="small muted" style="margin-top:4px">급한 일이 있는 문서 {{ total }}개 중 상위 {{ items|length }}개 · <a href="{{ url_for('work.my_documents') }}">전체 보기</a></div>{% endif %}
 </section>
+{% endmacro %}
+
+{% if view_user %}
+{# 관리자가 담당자 한 명의 화면을 본다 #}
+<div class="start-head">
+  <div class="eyebrow"><a href="{{ url_for('work.start') }}">← 내 첫 화면</a></div>
+  <h1>{{ view_user.display_name }}의 급한 순서</h1>
+  <p class="muted" style="margin:0">담당자 화면과 같은 목록입니다(배정 고객사: {{ view_clients|join(', ') or '없음' }}).</p>
+</div>
+{{ urgent_list(recent, urgent_total, view_user.display_name ~ " · 급한 순서") }}
+
+{% else %}
+<div class="start-head">
+  <div class="eyebrow">연말정산 작업</div>
+  <h1>무엇부터 할까요?</h1>
+  <p class="muted" style="margin:0">엑셀을 올리거나 화면에서 입력하면, 오른쪽에 틀린 곳·이유·고칠 값이 바로 나옵니다. 기준은 뒤에서 최신 상태로 유지됩니다.</p>
+</div>
+
+{% if home and home.standards %}
+<section class="std-strip" aria-labelledby="std-title">
+  <div class="resume-head"><h2 id="std-title">기준 확인 필요 <span class="cnt-pill hot">{{ home.standards|length }}</span></h2>
+    <span class="small muted">확실한 변경은 자동 반영됩니다. 아래는 법률안·적용 연도 미확인·추정 값처럼 사람이 확인해야 하는 것만입니다.</span>
+    <span class="spacer"></span><a class="small" href="{{ url_for('work.news') }}">기준 변경 소식 →</a></div>
+  {% for it in home.standards %}
+  <a class="dec-item wide" href="{{ it.link }}"><b>{{ it.title }}</b><span class="small muted">{{ it.sub }}</span><span class="go">확인 →</span></a>
+  {% endfor %}
+</section>
+{% endif %}
+{% if home and home.decisions is not none %}
+<section class="adm-sec" aria-labelledby="dec-title">
+  <div class="resume-head"><h2 id="dec-title">결재 대기 <span class="cnt-pill {{ 'hot' if home.decision_total }}">{{ home.decision_total }}</span></h2>
+    <span class="small muted">내부 결재 사용 중 · 담당자가 요청한 결정</span></div>
+  <div class="dec-grid">
+    {% for key, label, hint in [('admin_review', '예외 처리 요청', '담당자가 판단을 넘긴 오류: 예외 처리 또는 반려'),
+                                 ('unlock', '마감 해제 요청', '재검수 파일 도착 등으로 마감을 풀어 달라는 요청'),
+                                 ('correction', '정정 검토', '마감 후 세법 기준이 바뀌어 결과가 달라진 문서')] %}
+    <div class="dec-card">
+      <div class="dec-h"><b>{{ label }}</b> <span class="cnt-pill {{ 'hot' if home.decisions[key] }}">{{ home.decisions[key]|length }}</span></div>
+      <div class="small muted">{{ hint }}</div>
+      {% for it in home.decisions[key] %}
+      <a class="dec-item" href="{{ it.link }}"><b>{{ it.title }}</b>{% if it.sub %}<span class="small muted">{{ it.sub }}</span>{% endif %}<span class="go">열기 →</span></a>
+      {% else %}<div class="dec-empty">없음</div>{% endfor %}
+    </div>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+
+{{ upload_cards() }}
+
+{{ urgent_list(recent, urgent_total) }}
+
+{% if home and home.team is not none %}
+<section class="adm-sec" aria-labelledby="team-title">
+  <div class="resume-head"><h2 id="team-title">팀 현황</h2><span class="small muted">운영 권한 · 담당자별 배정 고객사의 급한 일</span>
+    <span class="spacer"></span><a class="small" href="{{ url_for('main.users') }}">고객사 배정 →</a></div>
+  <table class="team">
+    <thead><tr><th>담당자</th><th>고객사</th><th>급한 일 있는 문서</th><th>평균 진행률</th><th>기한 지남</th><th>회신 도착</th><th>검수 전</th><th>가장 급한 일</th><th></th></tr></thead>
+    <tbody>
+    {% for t in home.team %}
+    <tr>
+      <td><b>{{ t.user.display_name }}</b><div class="small muted mono">{{ t.user.username }}</div></td>
+      <td>{{ t.clients|length }}</td>
+      <td>{{ t.docs }}</td>
+      <td>{% if t.pct is not none %}<div class="rs-bar mini"><i style="width:{{ t.pct }}%"></i></div><span class="small">{{ t.pct }}%</span>{% else %}<span class="muted">-</span>{% endif %}</td>
+      <td>{% if t.overdue %}<span class="badge err">{{ t.overdue }}</span>{% else %}0{% endif %}</td>
+      <td>{% if t.replied %}<span class="badge warn">{{ t.replied }}</span>{% else %}0{% endif %}</td>
+      <td>{{ t.before }}</td>
+      <td class="small">{% if t.top %}{{ t.top.top.label }} · {{ t.top.client_name or t.top.client_code }}{% else %}<span class="muted">없음</span>{% endif %}</td>
+      <td><a class="small" href="{{ url_for('work.start', view=t.user.username) }}">목록 보기 →</a></td>
+    </tr>
+    {% else %}<tr><td colspan="9" class="muted">담당자가 없습니다.</td></tr>{% endfor %}
+    </tbody>
+  </table>
+  {% if home.unassigned %}<div class="small" style="margin-top:6px"><span class="badge warn">배정 안 됨</span> 담당자가 없는 고객사 문서: {% for c in home.unassigned %}{{ c.name }}{{ ", " if not loop.last }}{% endfor %} · <a href="{{ url_for('main.users') }}">배정하기</a></div>{% endif %}
+</section>
+{% endif %}
+{% endif %}
 
 {% if onboard %}
 <div class="onb-back" id="onb">

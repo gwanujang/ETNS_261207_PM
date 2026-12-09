@@ -2,7 +2,7 @@
 {% block title %}룰 변경안{% endblock %}
 {% block content %}
 <h1>룰 변경안</h1>
-<p class="muted small">확정된 개정 항목마다 영향 룰의 변경안이 만들어집니다. 관리자 승인 → 회귀 테스트 통과 시에만 기준 DB 새 버전으로 반영됩니다.</p>
+<p class="muted small">확정된 개정 항목마다 영향 룰의 변경안이 만들어집니다. 값이 원천 구조화 값이면 회귀 테스트 통과 시 자동 반영되고, AI 추정·직접 입력 값은 담당자가 확인(값마다 체크)한 뒤 회귀 테스트를 통과해야 기준 DB 새 버전으로 반영됩니다.</p>
 <form class="row" method="get" style="margin-bottom:10px"><select name="status"><option value="">전체</option>
   {% for s, l in [('draft','검토 대기'),('blocked','차단'),('applied','반영됨'),('rejected','반려')] %}<option value="{{ s }}" {{ 'selected' if status == s }}>{{ l }}</option>{% endfor %}</select><button class="btn small">조회</button></form>
 <table>

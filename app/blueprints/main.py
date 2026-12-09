@@ -57,7 +57,7 @@ def notifications_read():
 
 
 SETTING_FIELDS = {
-    "tracked_laws": "lines", "notify_stages": "multi", "auto_apply_enabled": "bool",
+    "tracked_laws": "lines", "notify_stages": "multi", "auto_apply_enabled": "bool", "approval_required": "bool",
     "fix_mode": "str", "auto_fix_rules": "multi", "auto_fix_amount_threshold": "int", "auto_fix_min_confidence": "float",
     "recent_rule_protect_days": "int", "reinspect_window_days": "int", "llm_enabled": "bool", "llm_model": "str",
     "sample_mode": "bool", "sample_clock": "str", "esrm_adapter": "str", "presentation_mode": "bool",

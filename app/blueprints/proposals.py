@@ -3,7 +3,7 @@ import json
 
 from flask import Blueprint, abort, flash, redirect, render_template, request, url_for
 
-from app.blueprints.auth import actor, admin_required
+from app.blueprints.auth import actor, decide_required
 from app.db import get_db
 from app.services.ruleset import proposals, versions
 
@@ -12,9 +12,11 @@ bp = Blueprint("proposals", __name__, url_prefix="/proposals")
 
 @bp.before_request
 def _admin_only():
-    """v2.1: 관리 메뉴(변경안 승인·기준 DB)는 관리자 전용."""
+    """변경안 확인: 내부 결재를 끄면(기본) 담당자 누구나, 켜면 운영 권한자만."""
     from flask import abort, g
-    if g.get("user") is not None and g.user["role"] != "admin":
+    from app.db import get_db
+    from app.services import access
+    if g.get("user") is not None and not access.can_decide(get_db(), g.user):
         abort(403)
 
 
@@ -50,7 +52,7 @@ def detail(pid):
 
 
 @bp.route("/<int:pid>/save", methods=["POST"])
-@admin_required
+@decide_required
 def save(pid):
     conn = get_db()
     p = proposals.get(conn, pid)
@@ -85,7 +87,7 @@ def save(pid):
 
 
 @bp.route("/<int:pid>/reject", methods=["POST"])
-@admin_required
+@decide_required
 def reject(pid):
     conn = get_db()
     try:

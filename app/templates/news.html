@@ -2,14 +2,16 @@
 {% block title %}기준 변경 소식{% endblock %}
 {% block content %}
 <div class="row"><h1>기준 변경 소식</h1><span class="spacer"></span>
-  {% if current_user.role == 'admin' %}
+  {% if can_decide %}
   <form class="inline" method="post" action="{{ url_for('amendments.collect') }}">{{ m.csrf() }}<button class="btn primary" title="자동 확인을 기다리지 않고 지금 확인합니다">지금 확인</button></form>
+  {% endif %}
+  {% if current_user.role == 'admin' %}
   {% if app_settings.sample_mode %}
   <form class="inline" method="post" action="{{ url_for('amendments.advance_clock') }}">{{ m.csrf() }}<input type="hidden" name="days" value="1"><button class="btn" title="샘플 시계를 하루 앞당겨 다음 날 새벽 자동 확인을 그대로 실행합니다(시연용)">다음 날 새벽 확인 재현</button></form>
   {% endif %}
   {% endif %}
 </div>
-<p class="muted small" style="margin-top:-10px">법령 개정이 어디까지 왔는지와 내 문서에 영향이 있는지만 보여 줍니다. 기준 반영은 관리자가 승인한 뒤 자동으로 이루어지고, 영향받는 문서에는 작업 화면 위에 알림이 뜹니다.</p>
+<p class="muted small" style="margin-top:-10px">법령 개정이 어디까지 왔는지와 내 문서에 영향이 있는지만 보여 줍니다. 확실한 변경(공포·적용 연도 확정·구조화 값·회귀 테스트 통과)은 자동으로 반영되고, 법률안·적용 연도 미확인처럼 애매한 것만 담당자 확인을 기다립니다. 영향받는 문서에는 작업 화면 위에 알림이 뜹니다.</p>
 <div class="mon-bar">
   <div><span class="muted small">자동 확인</span><b>매일 06:00</b></div>
   <div><span class="muted small">마지막 확인</span><b>{{ mon.last_check[:16] if mon.last_check else '-' }}</b>

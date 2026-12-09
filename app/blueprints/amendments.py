@@ -1,7 +1,7 @@
 """개정 항목 추적 보드."""
 from flask import Blueprint, abort, flash, g, redirect, render_template, request, url_for
 
-from app.blueprints.auth import actor, admin_required
+from app.blueprints.auth import actor, admin_required, decide_required
 from app.db import get_db, loads, one, rows
 from app.services import audit, impact, settings_service, tracker
 from app.services.ruleset import proposals
@@ -72,7 +72,7 @@ def detail(item_id):
 
 
 @bp.route("/<int:item_id>/tax-year", methods=["POST"])
-@admin_required
+@decide_required
 def confirm_tax_year(item_id):
     conn = get_db()
     try:
@@ -86,7 +86,7 @@ def confirm_tax_year(item_id):
 
 
 @bp.route("/<int:item_id>/link", methods=["POST"])
-@admin_required
+@decide_required
 def add_link(item_id):
     conn = get_db()
     rid, key = request.form.get("param", "|").split("|", 1)
@@ -96,7 +96,7 @@ def add_link(item_id):
 
 
 @bp.route("/<int:item_id>/proposal", methods=["POST"])
-@admin_required
+@decide_required
 def make_proposal(item_id):
     conn = get_db()
     try:

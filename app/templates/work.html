@@ -93,6 +93,7 @@
 (function () {
   const DOC_ID = {{ d.id }};
   const ROLE = {{ g.user.role|tojson }};
+  const CAN_DECIDE = {{ can_decide|tojson }}, APPROVAL = {{ approval_required|tojson }};   // 내부 결재를 끄면 담당자가 직접 결정
   const CSRF = {{ csrf_token()|tojson }};
   const API = {{ url_for('work.api_state', doc_id=d.id)|tojson }}.replace(/\/state$/, "");
   const VALIDATE = {{ url_for('work.api_validate_row')|tojson }};
@@ -282,16 +283,19 @@
     $("autoToggle").checked = ST.fix_mode === "auto";
     $("notice").hidden = !ST.notice || !!ST.document.closed_at; $("noticeN").textContent = ST.notice;
     const c = ST.document.closed_at;
-    $("closeBtn").textContent = c ? (ROLE === "admin" ? "마감 해제" : "마감됨") : "마감";
-    $("closeBtn").disabled = !!c && ROLE !== "admin";
+    $("closeBtn").textContent = c ? (CAN_DECIDE ? "마감 해제" : "마감됨") : "마감";
+    $("closeBtn").disabled = !!c && !CAN_DECIDE;
     $("closedBox").hidden = !c;
+    const ur = ST.document.unlock_requested_at;
+    const urText = ur ? ` <span class="badge warn">마감 해제 요청됨</span> ${esc(ur.slice(0, 16))} ${esc(ST.document.unlock_requested_by || "")} · ${esc(ST.document.unlock_reason || "")}` : "";
     if (c) $("closedBox").innerHTML = `🔒 <b>마감된 문서</b> · ${esc(c.slice(0, 16))} ${esc(ST.document.closed_by || "")} — 값을 고칠 수 없고, 기준이 바뀌어도 결과를 덮어쓰지 않습니다.` +
-      (ROLE === "admin" ? " 고치려면 [마감 해제]를 누르세요." : " 고쳐야 하면 관리자에게 마감 해제를 요청하세요.");
+      (CAN_DECIDE ? " 고치려면 [마감 해제]를 누르세요(사유는 감사 로그에 남습니다)." + urText
+        : (ur ? urText + " · 관리자 결정 대기" : ` 고쳐야 하면 <button class="btn small primary" data-unlock-req="1">관리자에게 마감 해제 요청</button>`));
     const open = (ST.corrections || []).filter(x => ["open", "in_review", "admin_review"].includes(x.status));
     $("corrBox").hidden = !open.length;
     $("corrBox").innerHTML = open.map(x => {
       const d = x.detail || {};
-      const acts = ROLE === "admin" ? ` <button class="btn small" data-corr-ok="${x.id}" data-st="${x.status}">정정 불필요(예외 승인)</button> <button class="btn small primary" data-corr-rerun="1">마감 해제 후 새 기준으로 재검수</button>` : "";
+      const acts = CAN_DECIDE ? ` <button class="btn small" data-corr-ok="${x.id}" data-st="${x.status}">정정 불필요(예외 처리)</button> <button class="btn small primary" data-corr-rerun="1">마감 해제 후 새 기준으로 재검수</button>` : "";
       return `<div>⚠️ <b>정정 검토 대상</b> · ${esc(d.version || x.cell)} 반영으로 마감 결과가 달라집니다: 새 오류 ${d.added || 0} · 사라진 오류 ${d.removed || 0} · 제안 값 변경 ${d.changed || 0} · 영향 금액 ${(d.impact_delta || 0).toLocaleString()}원(참고용) · <span class="badge info">${esc(x.status_label)}</span>${acts}</div>`;
     }).join("");
   }
@@ -323,16 +327,17 @@
   // 처리 주체·상태에 따라 다른 버튼(유형 A 담당자 수정 · B 임직원 보완 · C 고객사 확인 · D 관리자 판단)
   function B(act, label, cls) { return `<button type="button" class="btn small ${cls || ""}" data-act="${act}">${label}</button>`; }
   function actions(f, sug) {
-    const i = f.issue || {}, r = f.request, admin = ROLE === "admin";
+    const i = f.issue || {}, r = f.request, admin = CAN_DECIDE;
     const why = B("why", "근거 보기"), skip = B("skip", "건너뛰기");
     const fix = sug ? B("fix", "수정할까요?", "primary") : B("go", "칸으로 이동");
     const fix2 = sug ? B("fix", "확인 후 수정") : "";
     const prev = sug ? B("preview", "수정하면?") : "";
     const same = f.auto_ok ? ST.findings.filter(x => x.rule_id === f.rule_id && x.auto_ok && !x.skipped && !x.request && x.issue && OPEN(x.issue.status)).length : 0;
     const bulk = same > 1 ? B("bulk", `같은 오류 ${same}건 모두 수정`) : "";
-    const toAdmin = B("admin", "관리자 검토 요청");
+    // 내부 결재를 끄면(기본) 담당자가 사유를 남기고 직접 예외 처리, 켜면 관리자 검토 요청
+    const toAdmin = APPROVAL && !admin ? B("admin", "관리자 검토 요청") : B("except", "예외로 처리");
     if (i.status === "accepted")
-      return `<div class="fc-note ok">예외 승인됨 · 관리자 판단으로 오류로 보지 않습니다</div><div class="fc-b">${admin ? B("unaccept", "예외 승인 취소") : ""}${why}</div>`;
+      return `<div class="fc-note ok">예외 처리됨 · 사유를 남기고 오류로 보지 않습니다</div><div class="fc-b">${admin ? B("unaccept", "예외 취소") : ""}${why}</div>`;
     if (i.status === "admin_review")
       return `<div class="fc-note">⚖ 관리자 검토 중입니다${admin ? "" : " · 결정이 나면 여기에 표시됩니다"}</div>
         <div class="fc-b">${admin ? B("accept", "예외 승인", "primary") + B("reject", "반려(담당자 처리)") : ""}${why}</div>`;
@@ -349,7 +354,7 @@
     if (i.owner === "client")
       return `<div class="fc-b">${B("req", "✉ 고객사 확인 요청", "primary")}${fix2}${skip}${why}${toAdmin}</div>`;
     if (i.owner === "admin")
-      return `<div class="fc-b">${B("admin", "관리자 검토 요청", "primary")}${fix2}${skip}${why}</div>`;
+      return `<div class="fc-b">${APPROVAL && !admin ? B("admin", "관리자 검토 요청", "primary") : B("except", "판단 후 예외로 처리", "primary")}${fix2}${skip}${why}</div>`;
     return `${i.owner === "system" ? '<div class="fc-note">시스템 담당자 확인 대상: 계산 로직·기준값을 먼저 확인하세요</div>' : ""}
       <div class="fc-b">${fix}${prev}${bulk}${hold}${skip}${why}${toAdmin}</div>`;
   }
@@ -499,12 +504,14 @@
     if (act === "req") return openRequest(f);
     if (act === "admin") return askNote("관리자 검토 요청", "자동으로 판단하기 어려운 이유나 확인할 쟁점을 적어 주세요.", true)
       .then(n => n && st("admin_review", n, "관리자 검토를 요청했습니다"));
+    if (act === "except") return askNote("예외로 처리", "오류가 아니라고 판단한 근거를 적어 주세요(감사 로그에 남고, 해결률과 따로 집계됩니다).", true)
+      .then(n => n && st("accepted", n, "예외로 처리했습니다"));
     if (act === "accept") return askNote("예외 승인", "오류가 아니라고 판단한 근거를 적어 주세요. 해결률과 따로 집계됩니다.", true)
       .then(n => n && st("accepted", n, "예외 승인했습니다"));
     if (act === "reject") return askNote("반려", "담당자가 어떻게 처리하면 되는지 적어 주세요.", true)
       .then(n => n && st("open", n, "반려했습니다 · 담당자 처리로 돌아갑니다"));
-    if (act === "unaccept") return askNote("예외 승인 취소", "취소 사유를 적어 주세요.", true)
-      .then(n => n && st("open", n, "예외 승인을 취소했습니다"));
+    if (act === "unaccept") return askNote("예외 취소", "취소 사유를 적어 주세요.", true)
+      .then(n => n && st("open", n, "예외 처리를 취소했습니다"));
     if (act === "reply" && r) return askNote(`회신 등록 · ${r.no}`, "받은 회신의 요지를 적어 주세요(개인정보 원문은 적지 마세요). 회신 등록만으로는 해결되지 않고, 값을 고친 뒤 재검수로 확인합니다.", true)
       .then(n => n && mutate(`/requests/${r.id}/reply`, {text: n}, "회신을 등록했습니다"));
     if (act === "cancelreq" && r) { if (confirm(`${r.no} 요청을 취소할까요? 묶인 항목은 미처리로 돌아갑니다.`)) mutate(`/requests/${r.id}/cancel`, {}, "요청을 취소했습니다"); return; }
@@ -539,7 +546,7 @@
     if (why) mutate("/reopen", {reason: why, rerun: !!rerun}, rerun ? "마감을 풀고 새 기준으로 다시 검사했습니다" : "마감을 해제했습니다");
   }
   $("closeBtn").addEventListener("click", async () => {
-    if (ST.document.closed_at) { if (ROLE === "admin") reopen(false); return; }
+    if (ST.document.closed_at) { if (CAN_DECIDE) reopen(false); return; }
     const left = ST.progress ? ST.progress.unfinished : 0;
     let reason = "";
     if (left) {
@@ -547,6 +554,11 @@
       if (!reason) return;
     } else if (!confirm("이 문서를 마감할까요? 마감 후에는 값을 고칠 수 없습니다.")) return;
     mutate("/close", {reason: reason}, "마감했습니다");
+  });
+  $("closedBox").addEventListener("click", async e => {
+    if (!e.target.closest("[data-unlock-req]")) return;
+    const why = await askNote("마감 해제 요청", "마감을 풀어야 하는 이유를 적어 주세요(예: 고객사 재검수 요청 파일 도착). 관리자 첫 화면 '결정 대기'에 올라갑니다.", true);
+    if (why) mutate("/unlock-request", {reason: why}, "관리자에게 마감 해제를 요청했습니다");
   });
   $("corrBox").addEventListener("click", async e => {
     if (e.target.closest("[data-corr-rerun]")) return reopen(true);

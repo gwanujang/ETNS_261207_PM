@@ -253,7 +253,10 @@ CREATE TABLE IF NOT EXISTS documents (
     deleted_by TEXT,
     closed_at TEXT,   -- v2.2 P5 마감: 기준 변경 재검수가 결과를 덮어쓰지 않고 '정정 검토 대상' 이슈를 만든다
     closed_by TEXT,
-    latest_request_no TEXT   -- 마지막으로 새 판을 넣은 ESRM 요청(재검수 등). 문서는 고객사·귀속연도마다 하나, 요청은 회차
+    latest_request_no TEXT,  -- 마지막으로 새 판을 넣은 ESRM 요청(재검수 등). 문서는 고객사·귀속연도마다 하나, 요청은 회차
+    unlock_requested_at TEXT,  -- 담당자의 마감 해제 요청(관리자 결정 대기). 마감 해제하면 비운다
+    unlock_requested_by TEXT,
+    unlock_reason TEXT
 );
 
 CREATE TABLE IF NOT EXISTS inspection_runs (

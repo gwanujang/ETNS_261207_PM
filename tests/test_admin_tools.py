@@ -54,17 +54,25 @@ def test_rollback_from_rulesets_accepts_regression_diff(admin, conn):
     assert conn.execute("SELECT COUNT(*) FROM audit_logs WHERE action='ROLLBACK_ACCEPT_DIFF'").fetchone()[0] == 1
 
 
-def test_todo_drawer_lists_urgent_and_continue(admin, conn, sample_xlsx):
-    doc_id = _upload(admin, conn, sample_xlsx)
-    admin.get(f"/work/{doc_id}")              # 작업 요약(남은 항목) 생성
+def test_todo_drawer_lists_urgent_and_continue(admin, operator, conn, sample_xlsx):
+    doc_id = _upload(operator, conn, sample_xlsx)
+    operator.get(f"/work/{doc_id}")           # 작업 요약(남은 항목) 생성
     admin.post("/amendments/collect", data={"_csrf": admin.tok})
     conn.commit()
+    t = todo.build(conn, _user(conn, "operator"))
+    assert any(x["link"].split("?")[0] == f"/work/{doc_id}" for x in t["next"])   # 담당자: 첫 화면 '이어서 검수'와 같은 링크
+    html = operator.get("/work").get_data(as_text=True)
+    assert "todo-drawer" in html and "1. 미처리 오류:" in html      # 첫 화면과 같은 우선순위 목록
     t = todo.build(conn, _user(conn, "admin"))
     links = [x["link"] for x in t["next"]]
-    assert any(l.split("?")[0] == f"/work/{doc_id}" for l in links)   # 첫 화면 '이어서 검수'와 같은 링크(필터 포함)
-    assert any(l.startswith("/amendments/") for l in links)    # 귀속연도 확인 대기
-    html = admin.get("/work").get_data(as_text=True)
-    assert "todo-drawer" in html and "1. 미처리 오류:" in html      # 첫 화면과 같은 우선순위 목록
+    assert any(l.startswith("/amendments/") for l in links)    # 관리자: 귀속연도 확인 대기(기준 변경)
+    from app.services import settings_service
+    settings_service.set_value(conn, "approval_required", True)      # 내부 결재 중이면 운영 권한자에게 결재 대기
+    conn.commit()
+    from tests.test_demo_scenario import _api, _state
+    f = next(x for x in _state(operator, doc_id)["findings"] if x.get("issue"))
+    assert _api(operator, f"/api/docs/{doc_id}/issues/{f['issue']['id']}/status", {"status": "admin_review", "note": "판단 필요"})["ok"]
+    assert any("예외 승인 요청" in x["title"] for x in todo.build(conn, _user(conn, "admin"))["next"])   # 결정할 일
     # 긴급 알림은 누르면 확인 처리되어 빠진다
     conn.execute("INSERT INTO notifications(kind, title, body, link, target_role, created_at) "
                  "VALUES ('reinspect_diff','검수 결과 달라짐','b','/documents','all','2026-12-07 10:00:00')")

@@ -34,8 +34,9 @@ MANUAL_TRANSITIONS = {
     ("open", "in_review"), ("in_review", "open"), ("replied", "in_review"),
     ("open", "admin_review"), ("in_review", "admin_review"), ("replied", "admin_review"),
 }
-# 관리자만: 검토 결정·예외 승인 취소
-ADMIN_TRANSITIONS = {("admin_review", "accepted"), ("admin_review", "open"), ("accepted", "open")}
+# 결정 권한자만(내부 결재를 끄면 담당자 누구나): 예외 처리·검토 결정·예외 취소. 사유 필수
+ADMIN_TRANSITIONS = {("admin_review", "accepted"), ("admin_review", "open"), ("accepted", "open"),
+                     ("open", "accepted"), ("in_review", "accepted"), ("replied", "accepted")}
 
 
 class IssueError(Exception):
@@ -244,7 +245,7 @@ def transition(conn, document_id, issue_id, to, actor, note=None, is_admin=False
     pair = (r["status"], to)
     if pair in ADMIN_TRANSITIONS:
         if not is_admin:
-            raise IssueError("관리자만 결정할 수 있습니다")
+            raise IssueError("내부 결재 사용 중입니다: 운영 권한자만 결정할 수 있습니다. [관리자 검토 요청]을 쓰세요")
         if not (note or "").strip():
             raise IssueError("사유를 입력하세요")
     elif pair not in MANUAL_TRANSITIONS:

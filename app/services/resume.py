@@ -129,6 +129,7 @@ def urgent(conn, user, limit=5):
     → (상위 limit개, 전체 수). 각 항목: 문서 + p(진행 요약) + reasons + top(가장 급한 이유) + link."""
     from app.services import settings_service
     today = settings_service.today(conn).isoformat()
+    decide = access.can_decide(conn, user)
     scope, sargs = access.scope_sql(conn, user)
     docs = rows(conn, "SELECT d.*, r.client_name, r.request_type, COALESCE(d.latest_request_no, d.esrm_request_no) AS cur_request_no "
                       "FROM documents d LEFT JOIN esrm_mock_requests r ON r.request_no=COALESCE(d.latest_request_no, d.esrm_request_no) WHERE d.deleted_at IS NULL" + scope, sargs)
@@ -136,7 +137,7 @@ def urgent(conn, user, limit=5):
     for d in docs:
         d = dict(d)
         d["p"] = summarize(conn, d)
-        rs = _reasons(conn, d, d["p"], today, user["role"] == "admin")
+        rs = _reasons(conn, d, d["p"], today, decide)
         if d["closed_at"]:
             rs = [r for r in rs if r["key"] == "review"]
         if not rs:

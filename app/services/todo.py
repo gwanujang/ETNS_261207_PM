@@ -25,7 +25,12 @@ def build(conn, user):
         if n["kind"] in URGENT_KINDS:
             urgent.append({"title": n["title"], "sub": (n["body"] or "")[:80], "link": n["link"] or "/notifications",
                            "nid": n["id"]})
-    if admin:
+    from app.services import access, admin_home
+    if admin and access.approval_required(conn):          # 내부 결재 사용 중: 결재 대기
+        for items in admin_home.decisions(conn).values():
+            for it in items:
+                nxt.append({"title": it["title"], "sub": it.get("sub") or "", "link": it["link"]})
+    if access.can_decide(conn, user):                     # 기준 확인 필요(법률안·귀속연도 미확인·추정 값)
         for p in rows(conn, "SELECT p.id, p.status, a.title FROM rule_change_proposals p "
                             "LEFT JOIN amendment_items a ON a.id=p.item_id WHERE p.status IN ('draft','blocked') ORDER BY p.id DESC"):
             nxt.append({"title": f"변경안 #{p['id']} {'승인 대기' if p['status'] == 'draft' else '차단됨'}",

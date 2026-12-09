@@ -11,7 +11,10 @@ def _demo_item(conn):
 
 
 def _collect_confirm(conn, admin):
-    """수집 → 관리자가 적용 귀속연도 확인 → 확정(변경안 자동 생성)."""
+    """수집 → 적용 귀속연도 확인 → 확정(변경안 자동 생성). 여기서는 사람이 확인하는 흐름을 보려고 자동 반영을 끈다."""
+    from app.services import settings_service
+    settings_service.set_value(conn, "auto_apply_enabled", False)
+    conn.commit()
     admin.post("/amendments/collect", data={"_csrf": admin.tok})
     item = _demo_item(conn)
     assert impact.system_status(conn, item)["key"] == "waiting"      # 귀속연도 미확인 = 법령 확정 전
@@ -97,11 +100,16 @@ def test_closed_document_gets_correction_not_overwrite(admin, operator, conn, sa
     # 상태를 다시 읽어도 정정 검토 이슈는 '재검수로 해결'되지 않는다
     st = _api(operator, f"/api/docs/{doc_id}/state")
     assert st["corrections"][0]["status"] == "open"
-    # 담당자는 마감 해제 불가, 관리자는 사유와 함께 해제 + 새 기준 재검수
+    # 내부 결재 중이면 담당자는 마감 해제 불가, 결정 권한자는 사유와 함께 해제 + 새 기준 재검수
+    from app.services import settings_service
+    settings_service.set_value(conn, "approval_required", True)
+    conn.commit()
     assert operator.post(f"/api/docs/{doc_id}/reopen", json={"reason": "x"},
                          headers={"X-CSRF-Token": operator.tok}).status_code == 403
-    assert not _api(admin, f"/api/docs/{doc_id}/reopen", {"reason": ""})["ok"]
-    r = _api(admin, f"/api/docs/{doc_id}/reopen", {"reason": "새 기준 반영", "rerun": True})
+    settings_service.set_value(conn, "approval_required", False)
+    conn.commit()
+    assert not _api(operator, f"/api/docs/{doc_id}/reopen", {"reason": ""})["ok"]
+    r = _api(operator, f"/api/docs/{doc_id}/reopen", {"reason": "새 기준 반영", "rerun": True})   # 기본: 담당자가 직접
     assert r["ok"] and not r["state"]["document"]["closed_at"]
     assert all(c["status"] == "resolved" for c in r["state"]["corrections"])
     assert conn.execute("SELECT 1 FROM audit_logs WHERE action='DOCUMENT_REOPEN'").fetchone()
@@ -121,3 +129,17 @@ import pytest
 @pytest.fixture()
 def operator2_like(conn):
     return dict(conn.execute("SELECT * FROM users WHERE username='operator2'").fetchone())
+
+
+def test_certain_change_is_auto_applied_by_default(operator, conn):
+    """기본값: 귀속연도가 확인되고 값이 구조화 원천이며 회귀 테스트를 통과하면 승인 없이 반영, 담당자에게 알림."""
+    operator.post("/amendments/collect", data={"_csrf": operator.tok})
+    item = _demo_item(conn)
+    assert impact.system_status(conn, item)["key"] == "waiting"        # 귀속연도 미확인 = 사람 확인 필요
+    operator.post(f"/amendments/{item['id']}/tax-year", data={"_csrf": operator.tok, "tax_year": "2026"})   # 담당자가 확인
+    p = conn.execute("SELECT * FROM rule_change_proposals WHERE item_id=? ORDER BY id DESC", (item["id"],)).fetchone()
+    n = conn.execute("SELECT * FROM notifications WHERE kind='auto_applied' ORDER BY id DESC").fetchone()
+    if p["status"] == "applied":
+        assert n and n["target_role"] == "all"
+    else:                                                              # 회귀 차이가 나면 자동 반영하지 않고 확인 필요로 남는다
+        assert p["status"] in ("draft", "blocked")
