@@ -20,7 +20,7 @@
   .resume { margin-top: 22px; }
   .resume-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 10px; }
   .resume-head h2 { margin: 0; font-size: 20px; }
-  .rs-row { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1.1fr) auto; gap: 18px; align-items: center;
+  .rs-row { display: grid; grid-template-columns: 40px minmax(0, 1.35fr) minmax(0, 1fr) auto; gap: 18px; align-items: center;
             padding: 14px 18px; background: #fff; border: 1px solid var(--line); border-radius: 14px; color: inherit; margin-bottom: 8px; }
   .rs-row:hover, .rs-row:focus-visible { border-color: var(--brand-soft); background: #fffaf7; text-decoration: none; }
   .rs-row:focus-visible { outline: 3px solid var(--brand-soft); outline-offset: 1px; }
@@ -32,8 +32,15 @@
   .rs-mid .txt { font-size: 13px; margin-top: 6px; display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
   .rs-plain { font-size: 13.5px; font-weight: 600; }
   .rs-act { white-space: nowrap; font-weight: 700; color: var(--brand-dark); font-size: 13.5px; text-align: right; }
+  .rs-rank { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; font-size: 16px;
+             background: #f1f2f5; color: #4b5563; }
+  .rs-row.lv-overdue .rs-rank { background: #fde8e8; color: #c81e1e; }
+  .rs-row.lv-replied .rs-rank, .rs-row.lv-review .rs-rank { background: #fff1e6; color: #c2410c; }
+  .rs-row.lv-overdue { border-left: 4px solid #e02424; }
+  .rs-row.lv-replied, .rs-row.lv-review { border-left: 4px solid #f97316; }
+  .rs-why { font-size: 13px; margin-bottom: 4px; }
   .rs-act .also { display: block; font-weight: 400; color: #6b7280; font-size: 12px; }
-  @media (max-width: 900px) { .rs-row { grid-template-columns: 1fr; gap: 8px; } .rs-act { text-align: left; } }
+  @media (max-width: 900px) { .rs-row { grid-template-columns: 34px 1fr; gap: 8px 12px; } .rs-mid, .rs-act { grid-column: 2; } .rs-act { text-align: left; } }
   .onb-back { position: fixed; inset: 0; background: rgba(20,24,36,.45); display: flex; align-items: center; justify-content: center; z-index: 50; }
   .onb { background: #fff; border-radius: 20px; padding: 30px; width: min(720px, 92vw); box-shadow: 0 20px 60px rgba(0,0,0,.25); }
   .onb ol { list-style: none; padding: 0; margin: 20px 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
@@ -82,29 +89,31 @@
 </div>
 
 <section class="resume" aria-labelledby="resume-title">
-  <div class="resume-head"><h2 id="resume-title">이어서 검수</h2><span class="small muted">최근 작업한 문서 {{ recent|length }}개 · 행을 누르면 이어서 할 항목이 열린 검수 화면으로 갑니다</span>
+  <div class="resume-head"><h2 id="resume-title">이어서 검수 · 급한 순서</h2>
+    <span class="small muted" title="기한 지난 요청 → 회신 반영 → 세법 변경 재검토 → 관리자 검토 → 남은 오류 많은 문서 → 검수 전">우선순위: 기한 지남 › 회신 반영 › 세법 재검토 › 남은 오류</span>
     <span class="spacer"></span><a href="{{ url_for('work.my_documents') }}" class="small">내 문서 전체 보기 →</a></div>
-  {% for d in recent %}{% set p = d.p %}
-  <a class="rs-row" href="{{ p.link }}" aria-label="{{ d.client_name or d.client_code }} {{ d.tax_year }}년 연말정산, 문서 {{ d.id }}번: {{ p.label }}{% if p.review %}, 변경 기준 재검토 {{ p.review }}건{% endif %}. {{ p.action }} 열기">
+  {% for d in recent %}{% set p = d.p %}{% set t = d.top %}
+  <a class="rs-row lv-{{ t.key }}" href="{{ d.link }}" aria-label="우선순위 {{ d.rank }}위, {{ t.label }} {{ t.detail }}. {{ d.client_name or d.client_code }} {{ d.tax_year }}년 연말정산, 문서 {{ d.id }}번{% if p.pct is not none %}, 진행률 {{ p.pct }}%{% endif %}. 열기">
+    <span class="rs-rank" aria-hidden="true">{{ d.rank }}</span>
     <div>
+      <div class="rs-why"><span class="badge {{ {'overdue':'err','replied':'warn','review':'warn','admin':'info'}.get(t.key, '') }}">{{ t.label }}</span> <b>{{ t.detail }}</b>
+        {% for r in d.reasons[1:] %}<span class="small muted"> · {{ r.label }} {{ r.count if r.count }}</span>{% endfor %}</div>
       <div class="nm">{{ d.client_name or d.client_code }} · {{ d.tax_year }}년 연말정산 <span class="small muted" style="font-weight:400">/ {{ d.esrm_request_no }}</span></div>
       <div class="sub">{{ d.original_name }} · 문서 #{{ d.id }} · 마지막 작업 {{ p.last_worked[:16] }}{% if p.closed %} · <span class="badge">마감</span>{% endif %}</div>
     </div>
     <div class="rs-mid">
       {% if p.kind == 'progress' %}
-      <div class="rs-bar {{ 'full' if p.todo == 0 }}" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ p.pct }}"><i style="width:{{ p.pct }}%"></i></div>
-      <div class="txt">{% if p.todo == 0 %}<b>{{ '기존 검수 완료' if p.review else '검수 완료' }}</b><span class="muted">{{ p.done }} / {{ p.total }}건 처리</span>
-        {% else %}<b>{{ p.pct }}%</b><span class="muted">· {{ p.done }} / {{ p.total }}건 처리</span>{% endif %}
-        {% if p.review %}<span class="badge warn">변경 기준 재검토 {{ p.review }}건</span>{% endif %}</div>
+      <div class="rs-bar {{ 'full' if p.todo == 0 }}" role="progressbar" aria-label="오류 처리 진행률" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ p.pct }}"><i style="width:{{ p.pct }}%"></i></div>
+      <div class="txt"><b>{{ p.pct }}%</b><span class="muted">· {{ p.done }} / {{ p.total }}건 처리{% if p.todo %} · 남은 {{ p.todo }}건{% endif %}</span></div>
       {% else %}
-      <div class="rs-plain">{% if p.kind == 'legacy' %}<span class="badge err">{{ p.label }}</span> <span class="small muted" title="이 문서는 오류 추적 기록이 없어 전체·처리 건수를 알 수 없습니다">진행률 계산 불가(이전 기록)</span>
-        {% elif p.kind == 'clean' %}<span class="badge ok">발견된 오류 없음</span>{% else %}<span class="badge">검수 전</span>{% endif %}
-        {% if p.review %} <span class="badge warn">변경 기준 재검토 {{ p.review }}건</span>{% endif %}</div>
+      <div class="rs-plain">{% if p.kind == 'legacy' %}<span class="badge err">{{ p.label }}</span> <span class="small muted">열면 진행률이 계산됩니다</span>
+        {% elif p.kind == 'clean' %}<span class="badge ok">발견된 오류 없음</span>{% else %}<span class="badge">검수 전</span>{% endif %}</div>
       {% endif %}
     </div>
-    <div class="rs-act">{{ p.action }} →{% if p.review and p.todo %}<span class="also">미처리 {{ p.todo }}건도 남음</span>{% endif %}</div>
+    <div class="rs-act">열기 →</div>
   </a>
-  {% else %}<div class="empty">아직 작업한 문서가 없습니다.</div>{% endfor %}
+  {% else %}<div class="empty">지금 급한 일이 없습니다. 새 요청은 위에서 시작하세요.</div>{% endfor %}
+  {% if urgent_total > recent|length %}<div class="small muted" style="margin-top:4px">급한 일이 있는 문서 {{ urgent_total }}개 중 상위 {{ recent|length }}개 · <a href="{{ url_for('work.my_documents') }}">전체 보기</a></div>{% endif %}
 </section>
 
 {% if onboard %}

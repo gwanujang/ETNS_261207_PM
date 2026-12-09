@@ -6,6 +6,7 @@
   samples/연말정산_C001_2026.xlsx        가나상사(가상) 20명, 오류 주입
   samples/연말정산_C001_2026_추가.xlsx   같은 고객사 추가분(다른 문서와 중복 기본공제 → YE-05)
   samples/연말정산_C002_2026.xlsx        다라물산(가상) 8명, 오류 거의 없음
+  samples/연말정산_C003_2026.xlsx        마바테크(가상) 20명, 첫 파일과 같은 오류 유형(다른 직원·금액)
   data/regression_docs/regression_2026.xlsx  회귀 테스트 고정 문서(첫 파일과 동일 내용)
 """
 import json
@@ -148,12 +149,13 @@ class Builder:
         wb.save(path)
 
 
-def build_main():
-    b = Builder("C001", seed=2026)
+def build_main(client="C001", seed=2026, name_offset=0):
+    """오류를 주입한 20명 파일. client·seed·name_offset을 바꾸면 다른 고객사의 다른 가상 파일이 된다(같은 오류 유형)."""
+    b = Builder(client, seed=seed)
     rng = b.rng
     for i in range(1, 21):
         no = f"E{i:03d}"
-        e = b.employee(no, NAMES[i - 1], rng.randint(1970, 1995), female=(i % 2 == 0))
+        e = b.employee(no, NAMES[(i - 1 + name_offset) % len(NAMES)], rng.randint(1970, 1995), female=(i % 2 == 0))
         gross = rng.randrange(32000000, 88000000, 100000)
         b.deduction(no, "INS", 1000000)
         b.deduction(no, "MED", rng.randrange(300000, 2000000, 10000))
@@ -261,9 +263,11 @@ def build_all(out_dir=SAMPLE_XLSX_DIR, reg_dir=REGRESSION_DOCS_DIR):
     main.save(p_main)
     build_extra(main).save(out_dir / "연말정산_C001_2026_추가.xlsx")
     build_c002().save(out_dir / "연말정산_C002_2026.xlsx")
+    build_main("C003", seed=303, name_offset=9).save(out_dir / "연말정산_C003_2026.xlsx")   # 마바테크(가상): 고객사 고유 파일
     reg_dir.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(p_main, reg_dir / "regression_2026.xlsx")
-    return [p_main, out_dir / "연말정산_C001_2026_추가.xlsx", out_dir / "연말정산_C002_2026.xlsx", reg_dir / "regression_2026.xlsx"]
+    return [p_main, out_dir / "연말정산_C001_2026_추가.xlsx", out_dir / "연말정산_C002_2026.xlsx",
+            out_dir / "연말정산_C003_2026.xlsx", reg_dir / "regression_2026.xlsx"]
 
 
 if __name__ == "__main__":

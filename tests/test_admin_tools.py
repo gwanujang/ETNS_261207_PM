@@ -64,7 +64,7 @@ def test_todo_drawer_lists_urgent_and_continue(admin, conn, sample_xlsx):
     assert any(l.split("?")[0] == f"/work/{doc_id}" for l in links)   # 첫 화면 '이어서 검수'와 같은 링크(필터 포함)
     assert any(l.startswith("/amendments/") for l in links)    # 귀속연도 확인 대기
     html = admin.get("/work").get_data(as_text=True)
-    assert "todo-drawer" in html and "이어서 검수:" in html
+    assert "todo-drawer" in html and "1. 미처리 오류:" in html      # 첫 화면과 같은 우선순위 목록
     # 긴급 알림은 누르면 확인 처리되어 빠진다
     conn.execute("INSERT INTO notifications(kind, title, body, link, target_role, created_at) "
                  "VALUES ('reinspect_diff','검수 결과 달라짐','b','/documents','all','2026-12-07 10:00:00')")

@@ -34,10 +34,10 @@ def _requests(conn):
 def start():
     conn = get_db()
     from app.services import resume
-    recent = resume.recent(conn, g.user, limit=6)
+    recent, urgent_total = resume.urgent(conn, g.user, limit=5)
     years = sorted(versions.tax_years(conn), reverse=True)
     onboard = workspace.get_prefs(conn, g.user["id"], "onboarded") is None
-    return render_template("work_start.html", reqs=_requests(conn), years=years, recent=recent, onboard=onboard)
+    return render_template("work_start.html", reqs=_requests(conn), years=years, recent=recent, urgent_total=urgent_total, onboard=onboard)
 
 
 @bp.route("/work/upload", methods=["POST"])
@@ -49,13 +49,28 @@ def upload():
         return redirect(url_for("work.start"))
     access.check_request(conn, g.user, request.form.get("request_no", ""))
     data = f.read()
-    same = documents.find_same_file(conn, request.form.get("request_no", ""), request.form.get("tax_year"), data)
-    if same:   # 같은 요청에 똑같은 파일 → 새 작업본을 만들지 않고 기존 문서를 이어서 연다
-        audit.log(conn, actor(), "FILE_UPLOAD_SAME", "document", same["id"],
-                  {"request_no": same["esrm_request_no"], "file_name": f.filename[:120]}, commit=True)
-        flash(f"같은 파일이 이미 올라와 있어 기존 작업본(문서 #{same['id']})을 이어서 엽니다. "
-              "내용을 고친 파일이면 수정한 엑셀을 올려 주세요.", "ok")
-        return redirect(url_for("work.doc", doc_id=same["id"]))
+    # 요청 1건 = 문서 1개: 이미 문서가 있으면 새 문서를 만들지 않고 그 문서의 새 판으로 넣는다
+    existing = documents.document_for_request(conn, request.form.get("request_no", ""), request.form.get("tax_year"))
+    if existing:
+        try:
+            r = documents.add_version(conn, existing, f.filename, data, actor())
+            if r["status"] == "added":
+                workspace.recheck(conn, existing, actor())
+            conn.commit()
+        except TemplateError as e:
+            conn.rollback()
+            flash("양식이 맞지 않아 열 수 없습니다: " + " / ".join(e.problems), "error")
+            return redirect(url_for("work.doc", doc_id=existing["id"]))
+        except documents.UploadError as e:
+            conn.rollback()
+            flash(str(e), "error")
+            return redirect(url_for("work.doc", doc_id=existing["id"]))
+        if r["status"] == "same":
+            flash(f"이 요청의 작업 문서(#{existing['id']})와 같은 내용이라 그대로 이어서 엽니다.", "ok")
+        else:
+            flash(f"이 요청의 작업 문서(#{existing['id']})에 새 판(v{r['version']})으로 넣고 다시 검사했습니다. "
+                  "이전 처리 기록은 그대로 이어집니다.", "ok")
+        return redirect(url_for("work.doc", doc_id=existing["id"]))
     try:
         doc = documents.save_upload(conn, f.filename, data, request.form.get("request_no", ""),
                                     int(request.form.get("tax_year", 0)), actor())
@@ -78,6 +93,10 @@ def upload():
 def new():
     conn = get_db()
     access.check_request(conn, g.user, request.form.get("request_no", ""))
+    existing = documents.document_for_request(conn, request.form.get("request_no", ""), request.form.get("tax_year"))
+    if existing:   # 요청 1건 = 문서 1개
+        flash(f"이 요청에는 이미 작업 문서(#{existing['id']})가 있어 그 문서를 엽니다.", "ok")
+        return redirect(url_for("work.doc", doc_id=existing["id"]))
     try:
         doc = workspace.create_blank(conn, request.form.get("request_no", ""), int(request.form.get("tax_year", 0)), actor())
         conn.commit()

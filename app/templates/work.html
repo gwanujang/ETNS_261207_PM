@@ -521,7 +521,7 @@
   // 필터를 주소(?filter=)에 남겨 새로고침해도 같은 화면이 열리게 한다(첫 화면 '이어서 검수'가 이 값으로 연다)
   function syncFilterUrl() {
     const u = new URL(location.href);
-    if (FILTER === "todo" || FILTER === "review") u.searchParams.set("filter", FILTER); else u.searchParams.delete("filter");
+    if (FILTER) u.searchParams.set("filter", FILTER); else u.searchParams.delete("filter");
     history.replaceState(null, "", u.pathname + u.search + u.hash);
   }
   document.querySelectorAll(".stg").forEach(b => b.addEventListener("click", () => { stage = +b.dataset.stage; FILTER = null; syncFilterUrl(); renderFindings(); }));
@@ -582,7 +582,7 @@
     const c = counts();
     if (!c[1] && c[2]) stage = 2;
     const wantFilter = new URLSearchParams(location.search).get("filter");
-    if ((wantFilter === "todo" || wantFilter === "review") &&
+    if (wantFilter && FILTERS[wantFilter] &&
         ST.findings.some(f => (!f.skipped || FILTERS[wantFilter].withSkipped) && f.issue && FILTERS[wantFilter].pred(f.issue, f))) FILTER = wantFilter;
     const firstErr = visible().sort((a, b) => sheetOrder(a.sheet_key) - sheetOrder(b.sheet_key))[0];
     buildIndex();

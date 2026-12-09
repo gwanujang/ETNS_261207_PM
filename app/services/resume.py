@@ -82,8 +82,53 @@ def summarize(conn, d):
     return s
 
 
-def recent(conn, user, limit=5, pending_only=False):
-    """최근 작업한 문서(마지막 작업 시각 순). pending_only면 이어서 할 일이 있는 문서만."""
+# ── 급한 일(우선순위) ─────────────────────────────────────
+# 문서마다 가장 급한 이유 하나로 순위를 매긴다. 위에 있을수록 급하다(같은 단계면 숫자가 큰 쪽이 먼저).
+URGENCY = [
+    ("overdue", "회신 기한 지남", "overdue"),
+    ("replied", "회신 도착 · 반영 필요", "replied"),
+    ("review", "세법 변경 재검토", "review"),
+    ("admin", "관리자 검토 요청", "admin"),
+    ("todo", "미처리 오류", "todo"),
+    ("before", "검수 전", None),
+]
+LEVEL = {k: i for i, (k, _l, _f) in enumerate(URGENCY)}
+
+
+def _reasons(conn, d, p, today, is_admin):
+    """문서의 급한 이유들 → [{key, label, count, detail}] (급한 순)."""
+    out = []
+    late = rows(conn, "SELECT due_date FROM requests WHERE document_id=? AND status='sent' AND due_date IS NOT NULL AND due_date<?",
+                (d["id"], today))
+    if late:
+        from datetime import date
+        days = max((date.fromisoformat(today) - date.fromisoformat(r["due_date"][:10])).days for r in late)
+        out.append({"key": "overdue", "count": len(late), "metric": days, "detail": f"요청 {len(late)}건 · 최대 {days}일 지남"})
+    n = lambda st: conn.execute("SELECT COUNT(*) FROM issues WHERE document_id=? AND status=?", (d["id"], st)).fetchone()[0]
+    replied = n("replied")
+    if replied:
+        out.append({"key": "replied", "count": replied, "metric": replied, "detail": f"회신 {replied}건 반영"})
+    if p["review"]:
+        out.append({"key": "review", "count": p["review"], "metric": p["review"], "detail": f"재검토 {p['review']}건"})
+    if is_admin:
+        adm = n("admin_review")
+        if adm:
+            out.append({"key": "admin", "count": adm, "metric": adm, "detail": f"검토 {adm}건"})
+    if p["todo"]:
+        out.append({"key": "todo", "count": p["todo"], "metric": p["todo"], "detail": f"남은 오류 {p['todo']}건"})
+    if p["kind"] == "before":
+        out.append({"key": "before", "count": 0, "metric": 0, "detail": "아직 검사 전"})
+    labels = {k: l for k, l, _f in URGENCY}
+    for r in out:
+        r["label"] = labels[r["key"]]
+    return out
+
+
+def urgent(conn, user, limit=5):
+    """첫 화면 '이어서 검수'·할 일 패널: 급한 일이 있는 문서를 우선순위 순서로. 마감 문서는 정정 검토만 급한 일로 본다.
+    → (상위 limit개, 전체 수). 각 항목: 문서 + p(진행 요약) + reasons + top(가장 급한 이유) + link."""
+    from app.services import settings_service
+    today = settings_service.today(conn).isoformat()
     scope, sargs = access.scope_sql(conn, user)
     docs = rows(conn, "SELECT d.*, r.client_name FROM documents d "
                       "LEFT JOIN esrm_mock_requests r ON r.request_no=d.esrm_request_no WHERE d.deleted_at IS NULL" + scope, sargs)
@@ -91,8 +136,17 @@ def recent(conn, user, limit=5, pending_only=False):
     for d in docs:
         d = dict(d)
         d["p"] = summarize(conn, d)
-        if pending_only and not (d["p"]["todo"] or d["p"]["review"] or d["p"]["kind"] == "before"):
+        rs = _reasons(conn, d, d["p"], today, user["role"] == "admin")
+        if d["closed_at"]:
+            rs = [r for r in rs if r["key"] == "review"]
+        if not rs:
             continue
+        d["reasons"], d["top"] = rs, rs[0]
+        flt = dict((k, f) for k, _l, f in URGENCY)[rs[0]["key"]]
+        d["link"] = f"/work/{d['id']}" + (f"?filter={flt}" if flt else "")
         out.append(d)
-    out.sort(key=lambda d: (d["p"]["last_worked"] or "", d["id"]), reverse=True)
-    return out[:limit]
+    # 급한 이유 단계 → 그 이유의 크기(지난 일수·건수) → 남은 오류가 많은 문서 → 최근 문서
+    out.sort(key=lambda d: (LEVEL[d["top"]["key"]], -d["top"]["metric"], -(d["p"].get("todo") or 0), -d["id"]))
+    for i, d in enumerate(out, start=1):
+        d["rank"] = i
+    return out[:limit], len(out)

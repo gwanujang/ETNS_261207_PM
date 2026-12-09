@@ -52,9 +52,10 @@ def build(conn, user):
         if n:
             nxt.append({"title": f"관리자 검토 요청 {n}건", "sub": "예외 승인 또는 반려를 결정하세요", "link": "/issues?tab=admin"})
     from app.services import resume       # 첫 화면 '이어서 검수'와 같은 계산·링크
-    for d in resume.recent(conn, user, limit=5, pending_only=True):
-        p = d["p"]
-        state = p["label"] + (f" · 변경 기준 재검토 {p['review']}건" if p["review"] else "")
-        nxt.append({"title": f"이어서 검수: {d.get('client_name') or d['client_code']} · {d['original_name']}",
-                    "sub": f"{state} · {p['action']} → · 문서 #{d['id']} · {d['esrm_request_no']}", "link": p["link"]})
+    top, _total = resume.urgent(conn, user, limit=5)
+    for d in top:
+        p, t = d["p"], d["top"]
+        prog = f"{p['pct']}% 진행" if p.get("pct") is not None else p["label"]
+        nxt.append({"title": f"{d['rank']}. {t['label']}: {d.get('client_name') or d['client_code']}",
+                    "sub": f"{t['detail']} · {prog} · 문서 #{d['id']} · {d['esrm_request_no']}", "link": d["link"]})
     return {"urgent": urgent, "next": nxt, "count": len(urgent) + len(nxt)}

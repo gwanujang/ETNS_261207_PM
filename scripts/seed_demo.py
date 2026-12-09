@@ -208,7 +208,7 @@ def main():
     upload(conn, "연말정산_C002_2026.xlsx", "SR-2026-000103")  # 오류 없는 깨끗한 파일
     at(conn, "2026-11-18 10:40")
     settings_service.set_value(conn, "fix_mode", "auto", OPERATOR)
-    run2 = upload(conn, "연말정산_C001_2026.xlsx", "SR-2026-000105", OPERATOR2)  # 다른 고객사(C003, 담당자2) 파일로 자동 수정 시연
+    run2 = upload(conn, "연말정산_C003_2026.xlsx", "SR-2026-000105", OPERATOR2)  # 마바테크(C003, 담당자2) 고유 파일로 자동 수정 시연
     a = fixer.auto_fix_run(conn, run2["id"])
     settings_service.set_value(conn, "fix_mode", "confirm", OPERATOR)
     conn.commit()
