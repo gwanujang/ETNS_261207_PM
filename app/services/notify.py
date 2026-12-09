@@ -66,22 +66,27 @@ def mark_read(conn, user, notification_id=None):
 TOAST_PREF = "law_toast_seen"
 
 
-def toasts(conn, user, limit=3):
-    """아직 읽지 않았고, 사용자가 닫지 않은 세법 단계 변경 알림. 닫아도 '안 읽음'은 그대로(알림 센터·소식 화면에 남음)."""
+def toasts(conn, user, limit=3, kind="stage_change", pref=None):
+    """아직 읽지 않았고, 사용자가 [확인]하지 않은 알림(기본: 세법 단계 변경). 확인해도 '안 읽음'은 그대로(알림 센터·소식 화면에 남음).
+    우측 하단 [기준] 패널의 '새 소식'(stage_change)·'새로 자동 반영됨'(auto_applied, 패널을 한 번 펼침)에 쓴다."""
     if not user:
-        return {"items": [], "more": 0}
+        return {"items": [], "more": 0, "max_id": 0}
     from app.services.workspace import get_prefs
-    seen = int(get_prefs(conn, user["id"], TOAST_PREF) or 0)
+    seen = int(get_prefs(conn, user["id"], pref or TOAST_PREF) or 0)
     items, items_seen = [], set()
-    for n in list_for(conn, user, kind="stage_change", unread_only=True, limit=100):   # 최신 순 → 개정 항목마다 최신 단계 하나
-        if n["id"] > seen and n["item_id"] not in items_seen:
-            items_seen.add(n["item_id"])
+    for n in list_for(conn, user, kind=kind, unread_only=True, limit=100):   # 최신 순 → 개정 항목마다 최신 단계 하나
+        key = n["item_id"] or ("n", n["id"])
+        if n["id"] > seen and key not in items_seen:
+            items_seen.add(key)
             items.append(n)
     return {"items": items[:limit], "more": max(0, len(items) - limit), "max_id": max((n["id"] for n in items), default=0)}
 
 
-def dismiss_toasts(conn, user, upto):
+AUTO_PREF = "auto_applied_seen"
+
+
+def dismiss_toasts(conn, user, upto, pref=None):
     from app.services.workspace import get_prefs, set_pref
-    seen = int(get_prefs(conn, user["id"], TOAST_PREF) or 0)
+    seen = int(get_prefs(conn, user["id"], pref or TOAST_PREF) or 0)
     if upto > seen:
-        set_pref(conn, user["id"], TOAST_PREF, str(upto))
+        set_pref(conn, user["id"], pref or TOAST_PREF, str(upto))

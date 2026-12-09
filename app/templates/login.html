@@ -10,9 +10,9 @@
   <h1>세법 변경은 빠르게, 연말정산 검수는 정확하게</h1>
   <p class="lead">개정 법령을 단계별로 추적해 기준에 반영하고, 연말정산 엑셀의 오류를 근거와 함께 찾아 고칩니다.</p>
   <form method="post" class="login-box panel show" id="login-box">{{ m.csrf() }}
-    <h2 style="margin-top:0" id="login-title">담당자 로그인</h2>
+    <h2 style="margin-top:0" id="login-title">로그인</h2>
     <p class="small muted" style="margin:-6px 0 8px">모두 같은 작업 화면으로 시작합니다. 운영 권한이 있는 계정은 팀 현황과 운영 메뉴가 더 보입니다.</p>
-    <label>아이디<input type="text" name="username" id="username" required autocomplete="username" value="{{ request.form.get('username', '') }}"></label>
+    <label>아이디<input type="text" name="username" id="username" required autocomplete="username" value="{{ request.form.get('username', 'admin') }}"></label>
     <label>비밀번호<input type="password" name="password" id="password" required autocomplete="current-password"></label>
     <button class="btn primary">로그인</button>
   </form>
@@ -21,16 +21,5 @@
     {% else %}초기 계정: admin / 1234(운영 권한) · operator / 1234<br>
     이 페이지는 내 PC(127.0.0.1)에서만 열립니다.{% endif %}</p>
 </div>
-<script>
-document.querySelectorAll('.role-card').forEach(function (c) {
-  c.addEventListener('click', function () {
-    document.querySelectorAll('.role-card').forEach(function (x) { x.classList.toggle('sel', x === c); });
-    var box = document.getElementById('login-box');
-    box.classList.add('show');
-    document.getElementById('login-title').textContent = (c.dataset.user === 'admin' ? '관리자' : '담당자') + ' 로그인';
-    document.getElementById('username').value = c.dataset.user;
-    document.getElementById('password').focus();
-  });
-});
-</script>
+<script>document.getElementById('password').focus();</script>
 {% endblock %}

@@ -51,9 +51,9 @@ def test_next_morning_brings_new_virtual_change_and_toast(app, conn, fixed_day, 
     assert settings_service.get(conn, "sample_clock") == "2026-12-10"
     t = notify.toasts(conn, op)
     assert any("근로소득공제" in n["title"] for n in t["items"])
-    page = operator.get("/work").data.decode()                        # 모든 화면 우측 하단
-    assert "lawToast" in page and "근로소득공제" in page and "가상 샘플" in page
-    # [닫기]: 팝업만 사라지고 알림은 '안 읽음'으로 남는다
+    page = operator.get("/work").data.decode()                        # 모든 화면 우측 하단 [기준] 패널의 '세법 새 소식'
+    assert "lawToast" in page and "근로소득공제" in page and "가상 샘플" in page and 'class="dot"' in page
+    # [확인]: 새 소식 표시만 사라지고 알림은 '안 읽음'으로 남는다
     operator.post("/notifications/dismiss-toasts", data={"_csrf": operator.tok, "upto": str(t["max_id"])})
     assert "lawToast" not in operator.get("/work").data.decode()
     unread = notify.list_for(conn, op, kind="stage_change", unread_only=True)

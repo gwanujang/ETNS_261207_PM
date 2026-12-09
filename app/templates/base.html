@@ -34,7 +34,6 @@
   </nav>
   <div class="user">
     {% if app_settings.sample_mode %}<span class="badge sample" title="외부 API 대신 가상 샘플 데이터 사용">샘플 모드 · {{ today }}</span>{% endif %}
-    <button type="button" class="todo-btn{{ ' hot' if todo.urgent }}" onclick="document.body.classList.toggle('todo-open')" title="긴급 건·이어서 할 일">할 일{% if todo.count %} <span class="cnt">{{ todo.count }}</span>{% endif %}</button>
     <a class="bell" href="{{ url_for('main.notifications') }}" title="알림 센터">🔔{% if unread_count %}<span class="cnt">{{ unread_count }}</span>{% endif %}</a>
     <span>{{ current_user.display_name }} <span class="muted">({{ '담당자 · 운영 권한' if current_user.role == 'admin' else '담당자' }})</span></span>
     <form class="inline" method="post" action="{{ url_for('auth.logout') }}"><input type="hidden" name="_csrf" value="{{ csrf_token() }}"><button>로그아웃 ⇥</button></form>
@@ -49,8 +48,89 @@
   {% block content %}{% endblock %}
 </main>
 {% if current_user %}
-<aside class="todo-drawer" aria-label="할 일">
-  <div class="row"><h2 style="margin:0">할 일</h2><span class="spacer"></span><button type="button" class="btn small" onclick="document.body.classList.remove('todo-open')">닫기 ✕</button></div>
+{# 우측 하단 버튼 하나 → 옆 패널: [기준] 지금 자료에서 알아야 할 세법 기준 · [할 일] #}
+{% set ov = rule_overview %}
+{% set n_rule = (brief.rules|selectattr('open')|list|length) if brief else ov.checks|length %}
+{% set has_news = law_toasts['items'] or auto_new['items'] %}
+<button type="button" class="dock-btn{{ ' hot' if todo.urgent }}" id="dockBtn" aria-controls="sidePanel" aria-expanded="false"
+        title="세법 기준 · 할 일">
+  <span>⚖ 기준{% if n_rule %} <b class="cnt">{{ n_rule }}</b>{% endif %}</span><span class="sep"></span>
+  <span>할 일{% if todo.count %} <b class="cnt{{ ' hot' if todo.urgent }}">{{ todo.count }}</b>{% endif %}</span>
+  {% if has_news %}<i class="dot" title="새 소식"></i>{% endif %}
+</button>
+<aside class="todo-drawer side-panel" id="sidePanel" aria-label="세법 기준과 할 일">
+  <div class="row"><div class="sp-tabs" role="tablist">
+      <button type="button" role="tab" data-tab="rules">⚖ 기준</button><button type="button" role="tab" data-tab="todo">할 일 {{ todo.count or '' }}</button></div>
+    <span class="spacer"></span><button type="button" class="btn small" data-close>닫기 ✕</button></div>
+
+  <section class="sp-pane" data-pane="rules">
+    {% if auto_new['items'] %}
+    <div class="sp-news auto" id="autoNew">
+      <div class="row"><b>새로 자동 반영된 기준</b><span class="spacer"></span><button type="button" class="linkish small" data-dismiss="auto_applied" data-upto="{{ auto_new['max_id'] }}">확인</button></div>
+      {% for n in auto_new['items'] %}<a href="{{ n.link }}" class="small">{{ n.body[:90] }}</a><div class="small muted">{{ n.created_at[:16] }}</div>{% endfor %}
+    </div>
+    {% endif %}
+    {% if law_toasts['items'] %}
+    <div class="sp-news" id="lawToast">
+      <div class="row"><b>세법 새 소식</b><span class="spacer"></span><button type="button" class="linkish small" data-dismiss="stage_change" data-upto="{{ law_toasts['max_id'] }}">확인</button></div>
+      {% for n in law_toasts['items'] %}
+      <form method="post" action="{{ url_for('main.notifications_read') }}" class="lt-item">
+        <input type="hidden" name="_csrf" value="{{ csrf_token() }}"><input type="hidden" name="id" value="{{ n.id }}"><input type="hidden" name="next" value="{{ n.link }}">
+        <button class="linkish"><span class="lt-stage">{{ STAGE_LABEL.get(n.to_stage, n.to_stage) }}</span> {{ n.title.split('] ',1)[-1] }}</button>
+        <div class="small muted">{{ n.created_at[:16] }}{% if app_settings.sample_mode %} · 가상 샘플{% endif %}</div>
+      </form>
+      {% endfor %}
+      {% if law_toasts['more'] %}<a class="small" href="{{ url_for('main.notifications', kind='stage_change', unread=1) }}">외 {{ law_toasts['more'] }}건 더 보기</a>{% endif %}
+    </div>
+    {% endif %}
+
+    {% if brief %}
+    <h3 class="sp-h">이 문서에서 알아야 할 세법 기준</h3>
+    <div class="small muted">{{ brief.tax_year }} 귀속 · 적용 기준 {{ brief.version }}{% if brief.prev_label %} · 전년 대비({{ brief.prev_label }}) 바뀐 값 표시{% endif %}</div>
+    {% if brief.newer %}<div class="sp-warn">더 최신 기준({{ brief.newer|join(', ') }})이 있습니다 · 작업 화면 위 [다시 검사]로 반영하세요.</div>{% endif %}
+    {% for r in brief.rules %}
+    <div class="rb {{ 'open' if r.open }}">
+      <div class="rb-h"><b>{{ r.name }}</b>
+        {% if r.open %}<span class="badge err">남은 {{ r.open }}</span>{% else %}<span class="badge ok">처리됨 {{ r.done }}</span>{% endif %}
+        {% if r.changed %}<span class="badge warn">전년과 달라짐</span>{% endif %}</div>
+      {% for p in r.params %}
+      <div class="rb-p"><span>{{ p.label }}</span><b>{{ p.value }}</b>{% if p.prev %}<s class="muted">{{ p.prev }}</s>{% endif %}{% if p.sample %}<span class="badge sample" title="공식 출처 확인 전 샘플값">샘플</span>{% endif %}</div>
+      {% endfor %}
+      {% if r.tables %}<div class="small muted">표 기준: {{ r.tables|join(', ') }}</div>{% endif %}
+      <div class="small muted">근거: {{ r.source_ref or '출처 미입력' }} · {{ r.rule_id }}</div>
+    </div>
+    {% else %}<p class="small muted">이 문서에서 걸린 세법 기준이 없습니다(아직 검사 전이거나 오류 없음).</p>{% endfor %}
+    {% if brief.checks %}
+    <div class="rb"><div class="rb-h"><b>양식·계산 점검</b><span class="small muted">세법 기준이 아닌 합계·산식·형식 확인</span></div>
+      {% for r in brief.checks %}<div class="rb-p"><span>{{ r.name }}</span>{% if r.open %}<b class="err-t">남은 {{ r.open }}</b>{% else %}<span class="muted">처리됨 {{ r.done }}</span>{% endif %}</div>{% endfor %}
+    </div>
+    {% endif %}
+    <h3 class="sp-h">이 문서와 관련된 개정</h3>
+    {% for a in brief.amendments %}
+    <a class="rb amd" href="{{ url_for('amendments.detail', item_id=a.id) }}"><b>{{ a.title }}</b>
+      <div class="small"><span class="badge {{ 'ok' if a.status_key == 'applied' else 'warn' }}">{{ a.status }}</span> 법령 단계: {{ STAGE_LABEL.get(a.stage, a.stage) }} · 관련 룰 {{ a.rules|join(', ') }}</div>
+      {% if a.hold %}<div class="small muted">{{ a.hold }}</div>{% endif %}</a>
+    {% else %}<p class="small muted">이 문서의 기준에 걸리는 진행 중 개정이 없습니다.</p>{% endfor %}
+    {% else %}
+    {% if ov.checks %}
+    <h3 class="sp-h">기준 확인 필요 {{ ov.checks|length }}</h3>
+    {% for it in ov.checks %}<a class="rb amd" href="{{ it.link }}"><b>{{ it.title }}</b><div class="small muted">{{ it.sub }}</div></a>{% endfor %}
+    {% endif %}
+    {% if ov.applied %}
+    <h3 class="sp-h">최근 자동 반영</h3>
+    {% for it in ov.applied %}<a class="rb amd" href="{{ it.link }}"><b>{{ it.title }}</b><div class="small muted">{{ it.when }} · {{ it.sub }}</div></a>{% endfor %}
+    {% endif %}
+    <h3 class="sp-h">진행 중인 개정</h3>
+    {% for a in ov.amendments %}
+    <a class="rb amd" href="{{ url_for('amendments.detail', item_id=a.id) }}"><b>{{ a.title }}</b>
+      <div class="small"><span class="badge {{ 'ok' if a.status_key == 'applied' else 'warn' }}">{{ a.status }}</span> 법령 단계: {{ STAGE_LABEL.get(a.stage, a.stage) }}{% if a.tax_year %} · {{ a.tax_year }} 귀속{% endif %}</div></a>
+    {% else %}<p class="small muted">진행 중인 개정이 없습니다.</p>{% endfor %}
+    <p class="small muted">문서를 열면 그 문서에서 걸린 기준만 정리해서 보여 줍니다.</p>
+    {% endif %}
+    <p class="small"><a href="{{ url_for('work.news') }}">기준 변경 소식 전체 →</a></p>
+  </section>
+
+  <section class="sp-pane" data-pane="todo" hidden>
   <h3 class="todo-h urgent">긴급 {{ todo.urgent|length }}</h3>
   {% for t in todo.urgent %}
   <div class="todo-item urgent">
@@ -64,28 +144,31 @@
   <div class="todo-item"><a href="{{ t.link }}"><b>{{ t.title }}</b></a>{% if t.sub %}<div class="small muted">{{ t.sub }}</div>{% endif %}</div>
   {% else %}<p class="small muted">이어서 할 일이 없습니다.</p>{% endfor %}
   <p class="small muted" style="margin-top:14px">긴급 건은 누르면 확인 처리되어 목록에서 빠집니다. 전체 알림은 🔔 알림 센터에서 볼 수 있습니다.</p>
+  </section>
 </aside>
-{% endif %}
-{% if current_user and law_toasts['items'] %}
-<div class="law-toast" id="lawToast" role="status" aria-live="polite">
-  <div class="lt-head"><b>세법 변경 사항이 있어요</b><span class="spacer"></span>
-    <button type="button" class="lt-x" title="닫기(알림은 알림 센터에 남습니다)" onclick="lawToastClose()">✕</button></div>
-  {% for n in law_toasts['items'] %}
-  <form method="post" action="{{ url_for('main.notifications_read') }}" class="lt-item">
-    <input type="hidden" name="_csrf" value="{{ csrf_token() }}"><input type="hidden" name="id" value="{{ n.id }}"><input type="hidden" name="next" value="{{ n.link }}">
-    <button class="linkish"><span class="lt-stage">{{ STAGE_LABEL.get(n.to_stage, n.to_stage) }}</span> {{ n.title.split('] ',1)[-1] }}</button>
-    <div class="small muted">{{ n.created_at[:16] }}{% if app_settings.sample_mode %} · 가상 샘플{% endif %}</div>
-  </form>
-  {% endfor %}
-  {% if law_toasts['more'] %}<a class="small" href="{{ url_for('main.notifications', kind='stage_change', unread=1) }}">외 {{ law_toasts['more'] }}건 더 보기</a>{% endif %}
-  <div class="lt-foot small muted">누르면 기준 변경 소식의 상세 화면으로 갑니다. 닫아도 🔔 알림 센터에 남습니다.</div>
-</div>
 <script>
-function lawToastClose(){
-  const el=document.getElementById('lawToast'); el.remove();
-  const fd=new FormData(); fd.append('_csrf','{{ csrf_token() }}'); fd.append('upto','{{ law_toasts["max_id"] }}');
-  fetch('{{ url_for("main.notifications_dismiss_toasts") }}',{method:'POST',body:fd});
-}
+(function () {
+  const panel = document.getElementById('sidePanel'), btn = document.getElementById('dockBtn');
+  const tab = t => {
+    panel.querySelectorAll('[data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === t));
+    panel.querySelectorAll('[data-pane]').forEach(p => p.hidden = p.dataset.pane !== t);
+  };
+  const open = (t) => { tab(t); document.body.classList.add('todo-open'); btn.setAttribute('aria-expanded', 'true'); };
+  const close = () => { document.body.classList.remove('todo-open'); btn.setAttribute('aria-expanded', 'false'); };
+  const first = {{ ('rules' if brief or auto_new['items'] else 'todo')|tojson }};
+  btn.addEventListener('click', () => document.body.classList.contains('todo-open') ? close() : open(first));
+  panel.querySelector('[data-close]').addEventListener('click', close);
+  panel.querySelectorAll('[data-tab]').forEach(b => b.addEventListener('click', () => tab(b.dataset.tab)));
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
+  panel.querySelectorAll('[data-dismiss]').forEach(b => b.addEventListener('click', () => {
+    const fd = new FormData(); fd.append('_csrf', '{{ csrf_token() }}'); fd.append('upto', b.dataset.upto); fd.append('kind', b.dataset.dismiss);
+    fetch('{{ url_for("main.notifications_dismiss_toasts") }}', {method: 'POST', body: fd});
+    b.closest('.sp-news').remove();
+    if (!panel.querySelector('.sp-news')) btn.querySelector('.dot')?.remove();
+  }));
+  tab(first);
+  {% if auto_new['items'] %}open('rules');   // 새로 자동 반영된 기준이 있을 때만 한 번 펼친다([확인]을 누르면 다시 펼치지 않음){% endif %}
+})();
 </script>
 {% endif %}
 <footer class="disclaimer">{{ DISCLAIMER }}</footer>

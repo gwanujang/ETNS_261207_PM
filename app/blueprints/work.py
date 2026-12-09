@@ -143,7 +143,9 @@ def doc(doc_id):
     d = _doc_or_404(conn, doc_id)
     audit.log_view(conn, actor(), "DOCUMENT_VIEW", "document", doc_id, {"client_code": d["client_code"]})
     req = esrm_service.adapter(conn).get_request(conn, d.get("latest_request_no") or d["esrm_request_no"])
-    return render_template("work.html", d=d, req=req, stage_labels=workspace.stages_cfg()["labels"])
+    from app.services import rule_brief
+    return render_template("work.html", d=d, req=req, stage_labels=workspace.stages_cfg()["labels"],
+                           brief=rule_brief.for_document(conn, d))
 
 
 @bp.route("/work/<int:doc_id>/download")

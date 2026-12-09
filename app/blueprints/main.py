@@ -39,9 +39,10 @@ def notifications():
 
 @bp.route("/notifications/dismiss-toasts", methods=["POST"])
 def notifications_dismiss_toasts():
-    """우측 하단 알림 [닫기]: 팝업만 닫는다. 알림은 '안 읽음'으로 DB에 남는다."""
+    """우측 하단 [기준] 패널의 새 소식·새 자동 반영 [확인]: 표시만 지운다. 알림은 '안 읽음'으로 DB에 남는다."""
     conn = get_db()
-    notify.dismiss_toasts(conn, g.user, int(request.form.get("upto") or 0))
+    pref = notify.AUTO_PREF if request.form.get("kind") == "auto_applied" else None
+    notify.dismiss_toasts(conn, g.user, int(request.form.get("upto") or 0), pref)
     conn.commit()
     return jsonify({"ok": True})
 
