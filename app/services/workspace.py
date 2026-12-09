@@ -191,6 +191,7 @@ def _import_old_skips(conn, document, run, findings):
 
 def state(conn, document, actor=None):
     """작업 화면 전체 상태(JSON 직렬화 가능). 이슈(오류 추적)도 여기서 검사 결과와 맞춘다."""
+    from app.services import resume
     doc, path, ver = load_current(conn, document)
     version, run = pinned_version(conn, document)
     findings, meta = evaluate_doc(conn, document, doc, version["id"])
@@ -228,6 +229,7 @@ def state(conn, document, actor=None):
         "progress": issues.progress(conn, document["id"],
                                     {issues.emp_key(r.text("emp_no")) for k in ("employees", "results") for r in doc.rows(k)},
                                     settings_service.today(conn).isoformat()),
+        "review_ids": resume.review_issue_ids(conn, document["id"]),
         "today": settings_service.today(conn).isoformat(),
         "owners": issues.owner_labels(),
     }

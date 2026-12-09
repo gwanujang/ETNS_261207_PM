@@ -133,7 +133,10 @@
   // 현황 바의 숫자를 누르면 그 조건의 카드만(두 단계 모두에서) 보여 준다
   let FILTER = null;
   const OPEN = s => s === "open" || s === "in_review";
+  const UNFINISHED = s => !["resolved", "accepted"].includes(s);
   const FILTERS = {
+    review: {label: "변경 기준 재검토", pred: i => (ST.review_ids || []).includes(i.id)},
+    todo: {label: "미처리 전체", withSkipped: true, pred: i => UNFINISHED(i.status)},   // 보류(건너뜀)도 미처리로 센다(첫 화면과 같은 수)
     operator: {label: "담당자 처리", pred: i => (i.owner === "operator" || i.owner === "system") && OPEN(i.status)},
     employee_todo: {label: "임직원 요청 필요", pred: i => i.owner === "employee" && OPEN(i.status)},
     employee_wait: {label: "임직원 회신 대기", pred: i => i.owner === "employee" && i.status === "waiting"},
@@ -144,19 +147,20 @@
     overdue: {label: "기한 지남", pred: (i, f) => i.status === "waiting" && f.request && f.request.due_date && f.request.due_date < ST.today},
   };
   function visible() {
-    if (FILTER) return ST.findings.filter(f => !f.skipped && f.issue && FILTERS[FILTER].pred(f.issue, f));
+    if (FILTER) return ST.findings.filter(f => (!f.skipped || FILTERS[FILTER].withSkipped) && f.issue && FILTERS[FILTER].pred(f.issue, f));
     return ST.findings.filter(f => f.stage === stage && !f.skipped);
   }
   function rate(v) { return v === null || v === undefined ? "해당 없음" : `${v}%`; }
   function renderProgress() {
     const p = ST.progress; if (!p) return;
     const q = p.queues;
+    const nf = k => ST.findings.filter(f => (!f.skipped || FILTERS[k].withSkipped) && f.issue && FILTERS[k].pred(f.issue, f)).length;
     const chip = (k, n) => `<button type="button" class="qchip ${FILTER === k ? "on" : ""} ${k === "overdue" && n ? "late" : ""}" data-filter="${k}" ${n ? "" : "disabled"}>${esc(FILTERS[k].label)} <b>${n}</b></button>`;
     $("prog").innerHTML = `
       <div class="pm" title="검수한 직원 ÷ 대상 직원. 문서를 열 때마다 전체를 다시 검사합니다."><span>검수 진행</span><b>${rate(p.inspect_rate)}</b><i>${p.inspected}/${p.employees}명</i></div>
       <div class="pm" title="재검수로 해결이 확인된 고유 오류 ÷ (발견된 고유 오류 − 예외 승인). 같은 오류는 한 번만 셉니다."><span>오류 해결률</span><b>${rate(p.resolve_rate)}</b><i>해결 ${p.resolved} / ${p.found - p.accepted}건${p.accepted ? ` · 예외 승인 ${p.accepted}건 별도` : ""}</i></div>
       <div class="pm" title="남은 오류(처리 중·보류·앞 단계에 묶임)가 없는 직원 ÷ 대상 직원"><span>처리 완료 직원</span><b>${rate(p.done_rate)}</b><i>${p.done_employees}/${p.employees}명${p.doc_level_left ? ` · 직원 무관 ${p.doc_level_left}건` : ""}</i></div>
-      <div class="qchips">${["operator", "employee_todo", "employee_wait", "client_todo", "client_wait", "replied", "admin", "overdue"].map(k => chip(k, q[k])).join("")}
+      <div class="qchips">${(ST.review_ids || []).length ? chip("review", nf("review")) : ""}${chip("todo", nf("todo"))}${["operator", "employee_todo", "employee_wait", "client_todo", "client_wait", "replied", "admin", "overdue"].map(k => chip(k, q[k])).join("")}
         ${q.chained ? `<span class="qchip info" title="앞 칸을 고쳐 잠시 사라진 세액 사슬 오류입니다. 같은 행의 남은 오류를 고치면 다시 확인합니다.">앞 단계에 묶임 <b>${q.chained}</b></span>` : ""}
         ${FILTER ? '<button type="button" class="qchip clear" data-filter="">필터 해제 ✕</button>' : ""}</div>`;
   }
@@ -514,10 +518,17 @@
   });
   $("skipList").addEventListener("click", e => { const b = e.target.closest("[data-unskip]"); if (b) mutate("/skip", {key: b.dataset.unskip, undo: true}, "다시 표시합니다"); });
   $("autoList").addEventListener("click", e => { const b = e.target.closest("[data-revert]"); if (b) mutate("/revert", {change_id: +b.dataset.revert}, "되돌렸습니다"); });
-  document.querySelectorAll(".stg").forEach(b => b.addEventListener("click", () => { stage = +b.dataset.stage; FILTER = null; renderFindings(); }));
+  // 필터를 주소(?filter=)에 남겨 새로고침해도 같은 화면이 열리게 한다(첫 화면 '이어서 검수'가 이 값으로 연다)
+  function syncFilterUrl() {
+    const u = new URL(location.href);
+    if (FILTER === "todo" || FILTER === "review") u.searchParams.set("filter", FILTER); else u.searchParams.delete("filter");
+    history.replaceState(null, "", u.pathname + u.search + u.hash);
+  }
+  document.querySelectorAll(".stg").forEach(b => b.addEventListener("click", () => { stage = +b.dataset.stage; FILTER = null; syncFilterUrl(); renderFindings(); }));
   $("prog").addEventListener("click", e => {
     const b = e.target.closest("[data-filter]"); if (!b || b.disabled) return;
     FILTER = b.dataset.filter && b.dataset.filter !== FILTER ? b.dataset.filter : null;
+    syncFilterUrl();
     renderFindings();
   });
   $("autoToggle").addEventListener("change", e => mutate("/fix-mode", {mode: e.target.checked ? "auto" : "confirm"},
@@ -570,6 +581,9 @@
     ST = s;
     const c = counts();
     if (!c[1] && c[2]) stage = 2;
+    const wantFilter = new URLSearchParams(location.search).get("filter");
+    if ((wantFilter === "todo" || wantFilter === "review") &&
+        ST.findings.some(f => (!f.skipped || FILTERS[wantFilter].withSkipped) && f.issue && FILTERS[wantFilter].pred(f.issue, f))) FILTER = wantFilter;
     const firstErr = visible().sort((a, b) => sheetOrder(a.sheet_key) - sheetOrder(b.sheet_key))[0];
     buildIndex();
     showSheet(firstErr ? firstErr.sheet_key : ST.sheets[0].key);

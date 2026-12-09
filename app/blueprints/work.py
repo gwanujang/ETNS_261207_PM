@@ -33,12 +33,8 @@ def _requests(conn):
 @bp.route("/work")
 def start():
     conn = get_db()
-    scope, sargs = access.scope_sql(conn, g.user)
-    recent = rows(conn, "SELECT d.*, s.open_count, s.stage1, s.stage2, r.client_name FROM documents d "
-                        "LEFT JOIN work_summary s ON s.document_id=d.id "
-                        "LEFT JOIN esrm_mock_requests r ON r.request_no=d.esrm_request_no WHERE d.deleted_at IS NULL "
-                        + scope + " ORDER BY COALESCE((SELECT MAX(created_at) FROM change_log c WHERE c.document_id=d.id), "
-                        "d.uploaded_at) DESC LIMIT 5", sargs)
+    from app.services import resume
+    recent = resume.recent(conn, g.user, limit=6)
     years = sorted(versions.tax_years(conn), reverse=True)
     onboard = workspace.get_prefs(conn, g.user["id"], "onboarded") is None
     return render_template("work_start.html", reqs=_requests(conn), years=years, recent=recent, onboard=onboard)

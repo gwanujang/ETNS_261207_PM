@@ -4,7 +4,7 @@
 <style>
   .start-head { margin: 8px 0 26px; }
   .start-head h1 { font-size: 30px; margin: 6px 0 6px; }
-  .start-grid { display: grid; grid-template-columns: 1fr 1fr 1.15fr; gap: 18px; align-items: stretch; }
+  .start-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; align-items: stretch; }
   @media (max-width: 1000px) { .start-grid { grid-template-columns: 1fr; } }
   .start-card { background: #fff; border: 1px solid var(--line); border-radius: 18px; padding: 24px; box-shadow: var(--shadow);
                 display: flex; flex-direction: column; gap: 12px; }
@@ -17,10 +17,23 @@
   .start-card select, .start-card input[type=file] { width: 100%; }
   .start-card.main .btn { background: #fff; color: var(--brand-dark); border-color: #fff; }
   .start-card.main input[type=file] { background: rgba(255,255,255,.95); }
-  .recent a.doc { display: flex; justify-content: space-between; gap: 10px; padding: 11px 12px; border: 1px solid var(--line);
-                  border-radius: 12px; color: inherit; margin-bottom: 8px; }
-  .recent a.doc:hover { border-color: var(--brand-soft); background: #fffaf7; text-decoration: none; }
-  .recent .nm { font-weight: 700; font-size: 13.5px; }
+  .resume { margin-top: 22px; }
+  .resume-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 10px; }
+  .resume-head h2 { margin: 0; font-size: 20px; }
+  .rs-row { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1.1fr) auto; gap: 18px; align-items: center;
+            padding: 14px 18px; background: #fff; border: 1px solid var(--line); border-radius: 14px; color: inherit; margin-bottom: 8px; }
+  .rs-row:hover, .rs-row:focus-visible { border-color: var(--brand-soft); background: #fffaf7; text-decoration: none; }
+  .rs-row:focus-visible { outline: 3px solid var(--brand-soft); outline-offset: 1px; }
+  .rs-row .nm { font-weight: 700; font-size: 14.5px; }
+  .rs-row .sub { font-size: 12.5px; color: #6b7280; margin-top: 2px; }
+  .rs-bar { height: 8px; border-radius: 6px; background: #eef0f3; overflow: hidden; }
+  .rs-bar > i { display: block; height: 100%; background: var(--brand); border-radius: 6px; }
+  .rs-bar.full > i { background: #16a34a; }
+  .rs-mid .txt { font-size: 13px; margin-top: 6px; display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
+  .rs-plain { font-size: 13.5px; font-weight: 600; }
+  .rs-act { white-space: nowrap; font-weight: 700; color: var(--brand-dark); font-size: 13.5px; text-align: right; }
+  .rs-act .also { display: block; font-weight: 400; color: #6b7280; font-size: 12px; }
+  @media (max-width: 900px) { .rs-row { grid-template-columns: 1fr; gap: 8px; } .rs-act { text-align: left; } }
   .onb-back { position: fixed; inset: 0; background: rgba(20,24,36,.45); display: flex; align-items: center; justify-content: center; z-index: 50; }
   .onb { background: #fff; border-radius: 20px; padding: 30px; width: min(720px, 92vw); box-shadow: 0 20px 60px rgba(0,0,0,.25); }
   .onb ol { list-style: none; padding: 0; margin: 20px 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
@@ -66,21 +79,33 @@
     </form>
   </div>
 
-  <div class="start-card recent">
-    <div class="ic">⏱️</div>
-    <h2>이어서 하기</h2>
-    <p>최근 작업한 문서 5개</p>
-    <div>
-      {% for d in recent %}
-      <a class="doc" href="{{ url_for('work.doc', doc_id=d.id) }}">
-        <span><span class="nm">{{ d.original_name }}</span><br><span class="small muted">{{ d.esrm_request_no }} · {{ d.client_name or d.client_code }} · {{ d.tax_year }} 귀속</span></span>
-        <span style="text-align:right;white-space:nowrap">{% if d.open_count is none %}<span class="badge">열어서 확인</span>{% elif d.open_count %}<span class="badge err">남은 오류 {{ d.open_count }}</span>{% else %}<span class="badge ok">오류 없음</span>{% endif %}</span>
-      </a>
-      {% else %}<div class="empty">아직 작업한 문서가 없습니다.</div>{% endfor %}
-      <a href="{{ url_for('work.my_documents') }}" class="small">내 문서 전체 보기 →</a>
-    </div>
-  </div>
 </div>
+
+<section class="resume" aria-labelledby="resume-title">
+  <div class="resume-head"><h2 id="resume-title">이어서 검수</h2><span class="small muted">최근 작업한 문서 {{ recent|length }}개 · 행을 누르면 이어서 할 항목이 열린 검수 화면으로 갑니다</span>
+    <span class="spacer"></span><a href="{{ url_for('work.my_documents') }}" class="small">내 문서 전체 보기 →</a></div>
+  {% for d in recent %}{% set p = d.p %}
+  <a class="rs-row" href="{{ p.link }}" aria-label="{{ d.client_name or d.client_code }} {{ d.tax_year }}년 연말정산, 문서 {{ d.id }}번: {{ p.label }}{% if p.review %}, 변경 기준 재검토 {{ p.review }}건{% endif %}. {{ p.action }} 열기">
+    <div>
+      <div class="nm">{{ d.client_name or d.client_code }} · {{ d.tax_year }}년 연말정산 <span class="small muted" style="font-weight:400">/ {{ d.esrm_request_no }}</span></div>
+      <div class="sub">{{ d.original_name }} · 문서 #{{ d.id }} · 마지막 작업 {{ p.last_worked[:16] }}{% if p.closed %} · <span class="badge">마감</span>{% endif %}</div>
+    </div>
+    <div class="rs-mid">
+      {% if p.kind == 'progress' %}
+      <div class="rs-bar {{ 'full' if p.todo == 0 }}" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ p.pct }}"><i style="width:{{ p.pct }}%"></i></div>
+      <div class="txt">{% if p.todo == 0 %}<b>{{ '기존 검수 완료' if p.review else '검수 완료' }}</b><span class="muted">{{ p.done }} / {{ p.total }}건 처리</span>
+        {% else %}<b>{{ p.pct }}%</b><span class="muted">· {{ p.done }} / {{ p.total }}건 처리</span>{% endif %}
+        {% if p.review %}<span class="badge warn">변경 기준 재검토 {{ p.review }}건</span>{% endif %}</div>
+      {% else %}
+      <div class="rs-plain">{% if p.kind == 'legacy' %}<span class="badge err">{{ p.label }}</span> <span class="small muted" title="이 문서는 오류 추적 기록이 없어 전체·처리 건수를 알 수 없습니다">진행률 계산 불가(이전 기록)</span>
+        {% elif p.kind == 'clean' %}<span class="badge ok">발견된 오류 없음</span>{% else %}<span class="badge">검수 전</span>{% endif %}
+        {% if p.review %} <span class="badge warn">변경 기준 재검토 {{ p.review }}건</span>{% endif %}</div>
+      {% endif %}
+    </div>
+    <div class="rs-act">{{ p.action }} →{% if p.review and p.todo %}<span class="also">미처리 {{ p.todo }}건도 남음</span>{% endif %}</div>
+  </a>
+  {% else %}<div class="empty">아직 작업한 문서가 없습니다.</div>{% endfor %}
+</section>
 
 {% if onboard %}
 <div class="onb-back" id="onb">

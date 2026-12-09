@@ -51,12 +51,10 @@ def build(conn, user):
                          "AND i.status='admin_review'" + scope, sargs).fetchone()[0]
         if n:
             nxt.append({"title": f"관리자 검토 요청 {n}건", "sub": "예외 승인 또는 반려를 결정하세요", "link": "/issues?tab=admin"})
-    for d in rows(conn, "SELECT d.id, d.original_name, d.esrm_request_no, s.open_count, s.stage1, s.stage2 FROM documents d "
-                        "LEFT JOIN work_summary s ON s.document_id=d.id WHERE d.deleted_at IS NULL "
-                        "AND (s.open_count>0 OR s.document_id IS NULL)" + scope +
-                        " ORDER BY COALESCE(s.updated_at, d.uploaded_at) DESC LIMIT 5", sargs):
-        sub = (f"남은 {d['open_count']}건(①{d['stage1']} / ②{d['stage2']})" if d["open_count"] is not None
-               else "아직 열어 보지 않음")
-        nxt.append({"title": f"이어서 검토: {d['original_name']}", "sub": f"{sub} · {d['esrm_request_no']}",
-                    "link": f"/work/{d['id']}"})
+    from app.services import resume       # 첫 화면 '이어서 검수'와 같은 계산·링크
+    for d in resume.recent(conn, user, limit=5, pending_only=True):
+        p = d["p"]
+        state = p["label"] + (f" · 변경 기준 재검토 {p['review']}건" if p["review"] else "")
+        nxt.append({"title": f"이어서 검수: {d.get('client_name') or d['client_code']} · {d['original_name']}",
+                    "sub": f"{state} · {p['action']} → · 문서 #{d['id']} · {d['esrm_request_no']}", "link": p["link"]})
     return {"urgent": urgent, "next": nxt, "count": len(urgent) + len(nxt)}
