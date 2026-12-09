@@ -59,6 +59,10 @@
   .wn-list { display: flex; flex-wrap: wrap; gap: 6px 14px; flex: 1; color: #374151; }
   .wn-tag { display: inline-block; font-size: 11px; font-weight: 800; padding: 1px 7px; border-radius: 9px; background: #fff0e8; color: #d4520f; margin-right: 4px; }
   .wn-tag.ok { background: #e6f4ea; color: #1e7b3a; }
+  .wn-form { display: inline; margin: 0; }
+  .wn-item { border: 0; background: none; padding: 2px 4px; margin: 0; font: inherit; color: #1f2937; cursor: pointer; border-radius: 6px; text-align: left; }
+  .wn-item:hover { background: #fff4ee; }
+  .wn-go { color: #d4520f; font-weight: 700; margin-left: 4px; }
   /* 기준 확인 배너(std-alert) */
   .std-alert { display: grid; grid-template-columns: 56px 1fr; gap: 16px; margin: 0 0 22px; padding: 20px 22px; border-radius: 18px; color: #fff;
                background: linear-gradient(120deg, #1d2452 0%, #2b2f7a 45%, #ff6a2b 140%); box-shadow: 0 12px 30px rgba(29,36,82,.25); }
@@ -193,8 +197,13 @@
 {% if news %}
 <div class="whats-new" role="status">
   <span class="wn-dot" aria-hidden="true"></span><b>지난번 이후 바뀐 것 {{ news|length }}건</b>
-  <span class="wn-list">{% for n in news[:3] %}<span class="wn-item">{% if n.kind == 'auto_applied' %}<span class="wn-tag ok">자동 반영</span>{% else %}<span class="wn-tag">{{ STAGE_LABEL.get(n.to_stage, n.to_stage) }}</span>{% endif %}{{ (n.title.split('] ', 1)[-1])[:46] }}</span>{% endfor %}</span>
-  <button type="button" class="btn small" onclick="document.getElementById('dockBtn').click(); document.querySelector('[data-tab=rules]').click();">자세히 보기 →</button>
+  <span class="wn-list">{% for n in news[:3] %}
+    <form method="post" action="{{ url_for('main.notifications_read') }}" class="wn-form">
+      <input type="hidden" name="_csrf" value="{{ csrf_token() }}"><input type="hidden" name="id" value="{{ n.id }}"><input type="hidden" name="next" value="{{ n.link or url_for('work.news') }}">
+      <button class="wn-item">{% if n.kind == 'auto_applied' %}<span class="wn-tag ok">자동 반영</span>{% else %}<span class="wn-tag">{{ STAGE_LABEL.get(n.to_stage, n.to_stage) }}</span>{% endif %}{{ (n.title.split('] ', 1)[-1])[:46] }} <span class="wn-go">확인하기 →</span></button>
+    </form>{% endfor %}
+    {% if news|length > 3 %}<a class="small" href="{{ url_for('main.notifications', unread=1) }}">외 {{ news|length - 3 }}건</a>{% endif %}
+  </span>
 </div>
 {% endif %}
 {% if home and home.standards %}
