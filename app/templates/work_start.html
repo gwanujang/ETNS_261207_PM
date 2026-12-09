@@ -25,6 +25,7 @@
   .rs-row:hover, .rs-row:focus-visible { border-color: var(--brand-soft); background: #fffaf7; text-decoration: none; }
   .rs-row:focus-visible { outline: 3px solid var(--brand-soft); outline-offset: 1px; }
   .rs-row .nm { font-weight: 700; font-size: 14.5px; }
+  .rs-row .nm .rtype { color: var(--brand, #f26522); }
   .rs-row .sub { font-size: 12.5px; color: #6b7280; margin-top: 2px; }
   .rs-bar { height: 8px; border-radius: 6px; background: #eef0f3; overflow: hidden; }
   .rs-bar > i { display: block; height: 100%; background: var(--brand); border-radius: 6px; }
@@ -93,12 +94,12 @@
     <span class="small muted" title="기한 지난 요청 → 회신 반영 → 세법 변경 재검토 → 관리자 검토 → 남은 오류 많은 문서 → 검수 전">우선순위: 기한 지남 › 회신 반영 › 세법 재검토 › 남은 오류</span>
     <span class="spacer"></span><a href="{{ url_for('work.my_documents') }}" class="small">내 문서 전체 보기 →</a></div>
   {% for d in recent %}{% set p = d.p %}{% set t = d.top %}
-  <a class="rs-row lv-{{ t.key }}" href="{{ d.link }}" aria-label="우선순위 {{ d.rank }}위, {{ t.label }} {{ t.detail }}. {{ d.client_name or d.client_code }} {{ d.tax_year }}년 연말정산, 문서 {{ d.id }}번{% if p.pct is not none %}, 진행률 {{ p.pct }}%{% endif %}. 열기">
+  <a class="rs-row lv-{{ t.key }}" href="{{ d.link }}" aria-label="우선순위 {{ d.rank }}위, {{ t.label }} {{ t.detail }}. {{ d.client_name or d.client_code }} {{ d.tax_year }}년 {{ d.request_type or "연말정산" }}, 문서 {{ d.id }}번{% if p.pct is not none %}, 진행률 {{ p.pct }}%{% endif %}. 열기">
     <span class="rs-rank" aria-hidden="true">{{ d.rank }}</span>
     <div>
       <div class="rs-why"><span class="badge {{ {'overdue':'err','replied':'warn','review':'warn','admin':'info'}.get(t.key, '') }}">{{ t.label }}</span> <b>{{ t.detail }}</b>
         {% for r in d.reasons[1:] %}<span class="small muted"> · {{ r.label }} {{ r.count if r.count }}</span>{% endfor %}</div>
-      <div class="nm">{{ d.client_name or d.client_code }} · {{ d.tax_year }}년 연말정산 <span class="small muted" style="font-weight:400">/ {{ d.esrm_request_no }}</span></div>
+      <div class="nm">{{ d.client_name or d.client_code }} · {{ d.tax_year }}년 <b class="rtype">{{ d.request_type or "연말정산" }}</b> <span class="small muted" style="font-weight:400">/ {{ d.esrm_request_no }}</span></div>
       <div class="sub">{{ d.original_name }} · 문서 #{{ d.id }} · 마지막 작업 {{ p.last_worked[:16] }}{% if p.closed %} · <span class="badge">마감</span>{% endif %}</div>
     </div>
     <div class="rs-mid">

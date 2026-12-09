@@ -166,3 +166,15 @@ def test_cleanup_hides_document_with_another_clients_file(operator, conn, sample
     documents.mismatched_client(conn)
     conn.commit()
     assert _doc(conn, wrong)["deleted_at"] and _doc(conn, a)["deleted_at"] is None
+
+
+def test_rows_name_the_request_type(operator, conn, sample_xlsx):
+    """같은 고객사·연도의 요청 두 건(검수/재검수)은 제목에서 바로 구분된다."""
+    reqs = {r[0]: r[1] for r in conn.execute("SELECT request_no, request_type FROM esrm_mock_requests WHERE client_code='C001' "
+                                             "AND request_no LIKE 'SR-2026-%'")}
+    r1, r2 = sorted(reqs)[:2]
+    a = int(re.search(r"/work/(\d+)", _upload_to(operator, conn, sample_xlsx, "연말정산_C001_2026.xlsx", r1).headers["Location"]).group(1))
+    b = int(re.search(r"/work/(\d+)", _upload_to(operator, conn, sample_xlsx, "연말정산_C001_2026_추가.xlsx", r2).headers["Location"]).group(1))
+    html = operator.get("/work").data.decode()
+    assert reqs[r1] != reqs[r2]
+    assert f"2026년 {reqs[r1]}" in _row(html, a)[1] and f"2026년 {reqs[r2]}" in _row(html, b)[1]

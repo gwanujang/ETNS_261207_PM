@@ -56,6 +56,6 @@ def build(conn, user):
     for d in top:
         p, t = d["p"], d["top"]
         prog = f"{p['pct']}% 진행" if p.get("pct") is not None else p["label"]
-        nxt.append({"title": f"{d['rank']}. {t['label']}: {d.get('client_name') or d['client_code']}",
+        nxt.append({"title": f"{d['rank']}. {t['label']}: {d.get('client_name') or d['client_code']} {(d.get('request_type') or '').replace('연말정산 ', '')}".rstrip(),
                     "sub": f"{t['detail']} · {prog} · 문서 #{d['id']} · {d['esrm_request_no']}", "link": d["link"]})
     return {"urgent": urgent, "next": nxt, "count": len(urgent) + len(nxt)}
