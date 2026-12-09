@@ -16,7 +16,7 @@ from openpyxl.styles import Font, PatternFill
 from openpyxl.utils import get_column_letter
 
 from app.db import dumps, loads, now_str, one, rows
-from app.services import audit, documents, esrm_service, privacy, settings_service
+from app.services import audit, documents, esrm_service, issues, privacy, settings_service
 from app.services.fixing import fixer, safety
 from app.services.inspection import engine, explainer
 from app.services.inspection.document import Document, Row, parse_workbook, to_number
@@ -189,14 +189,15 @@ def _import_old_skips(conn, document, run, findings):
                          (document["id"], finding_key(f), "v2.0 리포트에서 이관", now_str()))
 
 
-def state(conn, document):
-    """작업 화면 전체 상태(JSON 직렬화 가능)."""
+def state(conn, document, actor=None):
+    """작업 화면 전체 상태(JSON 직렬화 가능). 이슈(오류 추적)도 여기서 검사 결과와 맞춘다."""
     doc, path, ver = load_current(conn, document)
     version, run = pinned_version(conn, document)
     findings, meta = evaluate_doc(conn, document, doc, version["id"])
     if run and not one(conn, "SELECT 1 FROM work_summary WHERE document_id=?", (document["id"],)):
         _import_old_skips(conn, document, run, findings)
     items = _decorate(conn, document, findings, meta, version["id"], doc.letters)
+    issues.sync(conn, document, items, findings, version["id"], actor)
     open_items = [i for i in items if not i["skipped"]]
     s1 = sum(1 for i in open_items if i["stage"] == 1)
     s2 = sum(1 for i in open_items if i["stage"] == 2)
@@ -214,6 +215,8 @@ def state(conn, document):
         "findings": items,
         "counts": {"1": s1, "2": s2, "skipped": sum(1 for i in items if i["skipped"])},
         "auto_fixed": auto_fixed_list(conn, document["id"]),
+        "issues": issues.summary(conn, document["id"]),
+        "owners": issues.owner_labels(),
     }
 
 

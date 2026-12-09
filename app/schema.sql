@@ -425,3 +425,46 @@ CREATE TABLE IF NOT EXISTS file_blobs (
     data BLOB NOT NULL,
     updated_at TEXT NOT NULL
 );
+
+-- ── 오류 추적(v2.2) ───────────────────────────────────────
+-- 이슈: 검수 실행·수정본이 바뀌어도 이어지는 오류 단위. 열쇠 = 룰|시트|칸|종류(현재 값 제외).
+-- 해결(resolved)은 재검수 결과로만 바뀐다(버튼·회신만으로는 해결되지 않음).
+CREATE TABLE IF NOT EXISTS issues (
+    id INTEGER PRIMARY KEY,
+    document_id INTEGER NOT NULL REFERENCES documents(id),
+    issue_key TEXT NOT NULL,
+    rule_id TEXT NOT NULL,
+    stage INTEGER NOT NULL,
+    sheet_key TEXT NOT NULL,
+    cell TEXT,
+    emp_masked TEXT,
+    verdict TEXT NOT NULL,
+    owner TEXT NOT NULL,
+    owner_overridden INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL,
+    first_seen_at TEXT NOT NULL,
+    last_seen_at TEXT NOT NULL,
+    last_version_id INTEGER,
+    resolved_at TEXT,
+    resolved_by TEXT,
+    reopen_count INTEGER NOT NULL DEFAULT 0,
+    due_date TEXT,
+    UNIQUE (document_id, issue_key)
+);
+CREATE INDEX IF NOT EXISTS ix_issues_doc ON issues(document_id, status);
+-- 이슈 타임라인(추가만 가능)
+CREATE TABLE IF NOT EXISTS issue_events (
+    id INTEGER PRIMARY KEY,
+    issue_id INTEGER NOT NULL REFERENCES issues(id),
+    ts TEXT NOT NULL,
+    actor TEXT,
+    kind TEXT NOT NULL,
+    from_status TEXT,
+    to_status TEXT,
+    detail TEXT
+);
+CREATE INDEX IF NOT EXISTS ix_issue_events ON issue_events(issue_id, id);
+CREATE TRIGGER IF NOT EXISTS issue_events_no_update BEFORE UPDATE ON issue_events
+BEGIN SELECT RAISE(ABORT, 'issue_events is append-only'); END;
+CREATE TRIGGER IF NOT EXISTS issue_events_no_delete BEFORE DELETE ON issue_events
+BEGIN SELECT RAISE(ABORT, 'issue_events is append-only'); END;

@@ -45,6 +45,7 @@ DEFAULT_SETTINGS = {
     "sample_clock": "",
     "esrm_adapter": "mock",
     "presentation_mode": False,
+    "rule_owners": {},   # 룰별 기본 처리 주체 변경(관리자 설정). 비어 있으면 config/rule_owners.json
 }
 
 STAGES = ["detected", "candidate", "passed", "confirmed", "effective"]

@@ -5,7 +5,7 @@ import io
 from app.blueprints.auth import actor, admin_required
 from app.db import now_str
 from app.db import get_db, loads, one, rows
-from app.services import audit, documents, esrm_service, settings_service, tracker, workspace
+from app.services import audit, documents, esrm_service, issues, settings_service, tracker, workspace
 from app.services.inspection import engine
 from app.services.inspection.document import TemplateError
 from app.services.ruleset import versions
@@ -217,9 +217,9 @@ def _mutate(doc_id, fn):
     d = _doc_or_404(conn, doc_id)
     try:
         extra = fn(conn, d) or {}
-        st = workspace.state(conn, d)
+        st = workspace.state(conn, d, actor())
         conn.commit()
-    except workspace.WorkError as e:
+    except (workspace.WorkError, issues.IssueError) as e:
         conn.rollback()
         return _json_error(str(e))
     return jsonify({"ok": True, **extra, "state": st})
@@ -252,6 +252,30 @@ def api_revert(doc_id):
 @bp.route("/api/docs/<int:doc_id>/recheck", methods=["POST"])
 def api_recheck(doc_id):
     return _mutate(doc_id, lambda conn, d: {"run": workspace.recheck(conn, d, actor())["run_code"]})
+
+
+@bp.route("/api/docs/<int:doc_id>/issues/<int:issue_id>/owner", methods=["POST"])
+def api_issue_owner(doc_id, issue_id):
+    owner = (request.get_json(silent=True) or {}).get("owner", "")
+    return _mutate(doc_id, lambda conn, d: issues.set_owner(conn, d["id"], issue_id, owner, actor()))
+
+
+@bp.route("/api/docs/<int:doc_id>/issues/<int:issue_id>/status", methods=["POST"])
+def api_issue_status(doc_id, issue_id):
+    data = request.get_json(silent=True) or {}
+    return _mutate(doc_id, lambda conn, d: issues.transition(conn, d["id"], issue_id, data.get("status", ""), actor(),
+                                                             (data.get("note") or "")[:500] or None))
+
+
+@bp.route("/api/docs/<int:doc_id>/issues/<int:issue_id>/timeline")
+def api_issue_timeline(doc_id, issue_id):
+    conn = get_db()
+    d = _doc_or_404(conn, doc_id)
+    try:
+        return jsonify({"ok": True, "events": issues.timeline(conn, d["id"], issue_id),
+                        "status_labels": issues.STATUS})
+    except issues.IssueError as e:
+        return _json_error(str(e), 404)
 
 
 @bp.route("/api/docs/<int:doc_id>/fix-mode", methods=["POST"])

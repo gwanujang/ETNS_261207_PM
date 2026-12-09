@@ -237,6 +237,10 @@ body.wide main { max-width: none; padding: 16px 22px 8px; }
 .fc-v .cur { text-decoration: line-through; color: var(--err); } .fc-v .sug { font-weight: 800; color: var(--ok); }
 .fc-b { display: flex; gap: 6px; flex-wrap: wrap; }
 .fc-why { margin-top: 8px; font-size: 12px; background: var(--brand-weak); border-radius: 8px; padding: 7px 9px; }
+.fc-issue { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin: 2px 0 5px; font-size: 12px; }
+.fc-owner { display: inline-flex; gap: 4px; align-items: center; color: var(--muted); font-weight: 600; }
+.fc-owner select { font-size: 12px; padding: 1px 4px; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
+.fc-tl { margin-top: 8px; padding-top: 6px; border-top: 1px dashed var(--brand-soft); }
 .ok-empty { padding: 30px 10px; }
 .wk-extra { border-top: 1px solid var(--line); padding: 8px 12px; font-size: 13px; max-height: 190px; overflow-y: auto; }
 .wk-extra summary { cursor: pointer; font-weight: 700; }

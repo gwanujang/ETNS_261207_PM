@@ -51,6 +51,7 @@
     <div id="cards" class="wk-cards"><div class="empty">불러오는 중…</div></div>
     <details class="wk-extra" id="autoBox" hidden><summary>자동 수정됨 <b id="autoN">0</b>건 (되돌리기)</summary><div id="autoList"></div></details>
     <details class="wk-extra" id="skipBox" hidden><summary>건너뛴 항목 <b id="skipN">0</b>건</summary><div id="skipList"></div></details>
+    <details class="wk-extra" id="resBox" hidden><summary>재검수로 해결 확인 <b id="resN">0</b>건</summary><div id="resList"></div></details>
   </aside>
 </div>
 
@@ -229,6 +230,7 @@
         ${f.reference_only ? '<span class="badge sample">참고용(기준값 검증 전)</span>' : ""}
         ${f.eligibility ? '<span class="badge" title="공제 요건 판단은 자동 수정하지 않습니다">공제 요건</span>' : ""}</div>
       <a href="#" class="fc-loc" data-go>${esc(f.location)}</a>
+      ${issueLine(f)}
       <div class="fc-r">${esc(f.description)}</div>
       <div class="fc-v"><span class="cur">${esc(f.current_text || "(없음)")}</span> → ${sug ? `<span class="sug">${esc(f.suggested_text)}</span>` : '<span class="muted">확인 후 직접 입력</span>'}</div>
       <div class="fc-b">
@@ -241,7 +243,35 @@
         룰 <b>${esc(f.rule_id)}</b> · 룰 버전 ${esc(f.rule_version)} · 기준 ${esc(ST.version.label)}<br>
         근거: ${esc(f.source_ref || "출처 미입력")} ${url ? `<a href="${esc(url)}" target="_blank" rel="noopener">공식 출처 ↗</a>` : ""}
         ${f.auto_reasons && f.auto_reasons.length ? `<br><span class="muted">자동 수정 제외 사유: ${esc(f.auto_reasons.join(", "))}</span>` : ""}
+        <div class="fc-tl" hidden></div>
       </div></div>`;
+  }
+  // 오류 추적: 판정 수준 · 처리 주체(바꿀 수 있음) · 상태 · 재발
+  function issueLine(f) {
+    const i = f.issue;
+    if (!i) return "";
+    const opts = Object.entries(ST.owners || {}).map(([k, l]) => `<option value="${esc(k)}" ${k === i.owner ? "selected" : ""}>${esc(l)}</option>`).join("");
+    return `<div class="fc-issue">
+      <span class="badge ${i.verdict === "confirmed" ? "err" : "warn"}" title="판정 수준">${esc(i.verdict_label)}</span>
+      <label class="fc-owner" title="처리 주체(이 오류를 해결할 사람)">처리 <select data-owner>${opts}</select></label>
+      <span class="badge info" title="처리 상태">${esc(i.status_label)}</span>
+      ${i.reopen_count ? `<span class="badge err" title="해결됐다가 다시 나타난 횟수">재발 ${i.reopen_count}회</span>` : ""}
+    </div>`;
+  }
+  const KIND = {detected: "발견", resolved: "재검수로 해결 확인", reopened: "재발(다시 열림)", status: "상태 변경", owner: "처리 주체 변경"};
+  async function loadTimeline(el, f) {
+    const box = el.querySelector(".fc-tl");
+    if (!box || !f.issue) return;
+    const r = await api(`${API}/issues/${f.issue.id}/timeline`);
+    if (!r || !r.ok) return;
+    const L = r.status_labels || {};
+    box.innerHTML = "<b>처리 이력</b>" + r.events.map(ev => {
+      const d = ev.detail ? JSON.parse(ev.detail) : {};
+      const what = ev.kind === "owner" ? `${(ST.owners || {})[d.before] || d.before} → ${(ST.owners || {})[d.after] || d.after}`
+        : ev.to_status ? `${ev.from_status ? (L[ev.from_status] || ev.from_status) + " → " : ""}${L[ev.to_status] || ev.to_status}` : "";
+      return `<div class="mini"><span>${esc(ev.ts.slice(5, 16))} · ${esc(KIND[ev.kind] || ev.kind)} ${esc(what)}</span><span class="muted">${esc(ev.actor || "")}</span></div>`;
+    }).join("");
+    box.hidden = false;
   }
   function renderFindings() {
     buildIndex();
@@ -259,6 +289,9 @@
     const skipped = ST.findings.filter(f => f.skipped);
     $("skipBox").hidden = !skipped.length; $("skipN").textContent = skipped.length;
     $("skipList").innerHTML = skipped.map(f => `<div class="mini"><span>${esc(f.title)} · ${esc(f.location)}</span><button type="button" class="btn small" data-unskip="${esc(f.key)}">되살리기</button></div>`).join("");
+    const res = (ST.issues && ST.issues.resolved_list) || [];
+    $("resBox").hidden = !res.length; $("resN").textContent = (ST.issues && ST.issues.by_status.resolved) || 0;
+    $("resList").innerHTML = res.map(i => `<div class="mini"><span>✅ ${esc(i.rule_id)} · ${esc(i.cell || "")}${i.emp_masked ? " · 사번 " + esc(i.emp_masked) : ""}</span><span class="muted">${esc((i.resolved_at || "").slice(5, 16))}</span></div>`).join("");
     const au = ST.auto_fixed || [];
     $("autoBox").hidden = !au.length; $("autoN").textContent = au.length;
     $("autoList").innerHTML = au.map(a => `<div class="mini"><span>${esc(a.sheet)}!${esc(a.cell)} · ${esc(a.old)} → <b>${esc(a.new)}</b> <span class="muted">${esc(a.rule_id || "")}</span></span><button type="button" class="btn small" data-revert="${a.id}">되돌리기</button></div>`).join("");
@@ -309,10 +342,16 @@
     const f = find(el.dataset.key); if (!f) return;
     if (e.target.closest("[data-fix]")) return mutate("/fix", {key: f.key}, "수정했습니다 · 변경 이력에 기록됨");
     if (e.target.closest("[data-skip]")) return mutate("/skip", {key: f.key}, "건너뛰었습니다");
-    if (e.target.closest("[data-why]")) { const w = el.querySelector(".fc-why"); w.hidden = !w.hidden; return; }
+    if (e.target.closest("[data-owner]")) return;
+    if (e.target.closest("[data-why]")) { const w = el.querySelector(".fc-why"); w.hidden = !w.hidden; if (!w.hidden) loadTimeline(el, f); return; }
     if (e.target.closest("[data-req]")) { $("reqText").value = f.request_draft || ""; $("reqDlg").showModal(); return; }
     if (e.target.closest("a, button")) e.preventDefault();
     selectCard(f.key, false); goTo(f);
+  });
+  $("cards").addEventListener("change", e => {
+    const sel = e.target.closest("[data-owner]"); if (!sel) return;
+    const f = find(sel.closest(".fcard").dataset.key); if (!f || !f.issue) return;
+    mutate(`/issues/${f.issue.id}/owner`, {owner: sel.value}, "처리 주체를 바꿨습니다");
   });
   $("skipList").addEventListener("click", e => { const b = e.target.closest("[data-unskip]"); if (b) mutate("/skip", {key: b.dataset.unskip, undo: true}, "다시 표시합니다"); });
   $("autoList").addEventListener("click", e => { const b = e.target.closest("[data-revert]"); if (b) mutate("/revert", {change_id: +b.dataset.revert}, "되돌렸습니다"); });

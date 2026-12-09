@@ -83,6 +83,8 @@ CREATE OR REPLACE TRIGGER audit_append_only BEFORE UPDATE OR DELETE ON audit_log
     FOR EACH ROW EXECUTE FUNCTION app_append_only();
 CREATE OR REPLACE TRIGGER changelog_append_only BEFORE UPDATE OR DELETE ON change_log
     FOR EACH ROW EXECUTE FUNCTION app_append_only();
+CREATE OR REPLACE TRIGGER issue_events_append_only BEFORE UPDATE OR DELETE ON issue_events
+    FOR EACH ROW EXECUTE FUNCTION app_append_only();
 CREATE OR REPLACE FUNCTION app_params_immutable() RETURNS trigger LANGUAGE plpgsql AS $fn$
 BEGIN
     IF (SELECT status FROM rule_set_versions WHERE id = OLD.rule_set_version_id) IN ('active','superseded') THEN

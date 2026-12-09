@@ -54,6 +54,14 @@
     <div>최근 반영 기준 보호</div><div><input type="number" name="recent_rule_protect_days" value="{{ s.recent_rule_protect_days }}" min="0"> 일</div>
   </div>
 </div>
+<div class="panel">
+  <h2 style="margin-top:0">처리 주체 기본값</h2>
+  <p class="small muted" style="margin-top:0">오류가 나왔을 때 누가 해결할지 룰마다 정합니다. 실제 업무 분담에 맞게 바꾸세요. 작업 화면의 카드에서 오류마다 바꿀 수도 있습니다(카드에서 바꾼 것은 여기 값보다 우선).</p>
+  <div class="kv">
+    {% for r in rules %}<div>{{ r.rule_id }} {{ r.name }}</div><div><select name="owner_{{ r.rule_id }}">{% for k, l in owner_labels.items() %}<option value="{{ k }}" {{ 'selected' if owners[r.rule_id] == k }}>{{ l }}</option>{% endfor %}</select></div>
+    {% endfor %}
+  </div>
+</div>
 <button class="btn primary">저장</button>
 </form>
 {% endblock %}

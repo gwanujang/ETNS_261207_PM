@@ -6,7 +6,7 @@ from flask import Blueprint, Response, flash, g, redirect, render_template, requ
 
 from app.blueprints.auth import actor, admin_required
 from app.db import get_db, loads, rows
-from app.services import audit, notify, settings_service
+from app.services import audit, issues, notify, settings_service
 from config.settings import STAGES
 
 bp = Blueprint("main", __name__)
@@ -80,6 +80,7 @@ def settings():
             if val != before.get(key):
                 settings_service.set_value(conn, key, val, actor())
                 audit.log(conn, actor(), "SETTING_CHANGE", "setting", key, {"before": before.get(key), "after": val})
+        _save_rule_owners(conn, before.get("rule_owners") or {})
         conn.commit()
         from app import scheduler
         scheduler.reschedule(conn)
@@ -87,8 +88,26 @@ def settings():
         return redirect(url_for("main.settings"))
     rules = rows(conn, "SELECT rule_id, name, auto_fixable FROM rules ORDER BY rule_id")
     from app.services import demo
+    owners = {r["rule_id"]: issues.default_owner(conn, r["rule_id"]) for r in rules}
     return render_template("settings.html", s=settings_service.get_all(conn), rules=rules, stages=STAGES + ["closed"],
-                           demo_state=demo.amendment_state(conn))
+                           demo_state=demo.amendment_state(conn), owners=owners, owner_labels=issues.owner_labels())
+
+
+def _save_rule_owners(conn, before):
+    """룰별 기본 처리 주체: 기본값(config/rule_owners.json)과 다른 것만 설정에 남긴다. 열린 이슈는 다음 검사 때 따라 바뀐다
+    (카드에서 직접 바꾼 이슈는 그대로)."""
+    cfg = issues.cfg()
+    after = {}
+    for r in rows(conn, "SELECT rule_id FROM rules"):
+        v = request.form.get(f"owner_{r['rule_id']}")
+        if v is None:
+            return                                   # 이 항목이 없는 폼(예전 화면)은 건드리지 않음
+        base = cfg["rules"].get(r["rule_id"], {}).get("owner") or cfg["default_owner"]
+        if v in cfg["owners"] and v != base:
+            after[r["rule_id"]] = v
+    if after != before:
+        settings_service.set_value(conn, "rule_owners", after, actor())
+        audit.log(conn, actor(), "SETTING_CHANGE", "setting", "rule_owners", {"before": before, "after": after})
 
 
 @bp.route("/settings/demo-reset", methods=["POST"])

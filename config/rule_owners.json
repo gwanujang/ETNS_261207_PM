@@ -1,0 +1,33 @@
+{
+  "_comment": "룰별 기본 처리 주체와 판정 수준 기본값. 실제 회사 업무 분담은 확인 전이므로 관리자가 설정 화면에서 바꿀 수 있고, 카드마다 바꿀 수도 있다. verdict를 적은 룰은 그 값으로 고정(예: 급변은 늘 '의심').",
+  "owners": {
+    "operator": "담당자",
+    "employee": "임직원",
+    "client": "고객사 담당자",
+    "admin": "관리자",
+    "system": "시스템 담당자"
+  },
+  "rules": {
+    "YE-01": {"owner": "employee"},
+    "YE-02": {"owner": "employee"},
+    "YE-03": {"owner": "employee"},
+    "YE-04": {"owner": "employee"},
+    "YE-05": {"owner": "employee"},
+    "YE-06": {"owner": "employee"},
+    "YE-07": {"owner": "employee"},
+    "YE-08": {"owner": "operator"},
+    "YE-09": {"owner": "operator"},
+    "YE-10": {"owner": "operator"},
+    "YE-11": {"owner": "operator"},
+    "YE-12": {"owner": "operator"},
+    "YE-13": {"owner": "operator"},
+    "YE-14": {"owner": "client", "verdict": "suspected"},
+    "YE-15": {"owner": "operator"},
+    "YE-16": {"owner": "operator"},
+    "YE-17": {"owner": "operator"},
+    "YE-18": {"owner": "operator"},
+    "YE-19": {"owner": "operator"},
+    "YE-20": {"owner": "operator"}
+  },
+  "default_owner": "operator"
+}
