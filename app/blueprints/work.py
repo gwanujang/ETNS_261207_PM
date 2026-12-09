@@ -34,7 +34,7 @@ def _requests(conn):
 def start():
     conn = get_db()
     from app.services import resume
-    recent, urgent_total = resume.urgent(conn, g.user, limit=5)
+    recent, urgent_total = resume.urgent(conn, g.user, limit=8)
     years = sorted(versions.tax_years(conn), reverse=True)
     onboard = workspace.get_prefs(conn, g.user["id"], "onboarded") is None
     return render_template("work_start.html", reqs=_requests(conn), years=years, recent=recent, urgent_total=urgent_total, onboard=onboard)

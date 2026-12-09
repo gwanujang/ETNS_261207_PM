@@ -7,6 +7,10 @@
   samples/연말정산_C001_2026_추가.xlsx   같은 고객사 추가분(다른 문서와 중복 기본공제 → YE-05)
   samples/연말정산_C002_2026.xlsx        다라물산(가상) 8명, 오류 거의 없음
   samples/연말정산_C003_2026.xlsx        마바테크(가상) 20명, 첫 파일과 같은 오류 유형(다른 직원·금액)
+  samples/연말정산_C002_2026_재제출.xlsx  다라물산(가상) 재검수 재제출(신규 입사자 1명, 새 오류 3건)
+  samples/연말정산_C004_2026.xlsx        사아유통(가상) 12명, 부모 소득요건 기준 변경 시 재검토 대상 포함
+  samples/연말정산_C005_2026.xlsx        자차식품(가상) 10명, 고객사·임직원 확인이 필요한 오류
+  samples/연말정산_C001_2025.xlsx        가나상사(가상) 2025 귀속 경정, 2025 기준으로 검사
   data/regression_docs/regression_2026.xlsx  회귀 테스트 고정 문서(첫 파일과 동일 내용)
 """
 import json
@@ -77,9 +81,10 @@ class Builder:
         return d
 
     def deduction(self, no, item, base, target=None, **over):
-        amount = min(int(round(base * CREDIT_RATE[item])), CAP_2026[item])
+        cap = year_params(self.ty)["YE-09"]["caps"][item] if self.ty != 2026 else CAP_2026[item]   # 귀속연도의 한도
+        amount = min(int(round(base * CREDIT_RATE[item])), cap)
         d = {"emp_no": no, "item": item, "target_rrn": target, "spent": base, "base": base, "rate": CREDIT_RATE[item],
-             "amount": amount, "applied_cap": CAP_2026[item], "applied_year": self.ty}
+             "amount": amount, "applied_cap": cap, "applied_year": self.ty}
         d.update(over)
         self.ded.append(d)
         return d
@@ -257,6 +262,121 @@ def build_c002():
     return b
 
 
+def _fix_totals(r):
+    r["decided_tax"] = max(0, r["calc_tax"] - r["credit_total"])
+    r["settle_tax"] = r["decided_tax"] - r["prepaid_tax"]
+
+
+def build_c002_resubmit():
+    """다라물산(가상) 재검수용 재제출 파일: 처음 파일 + 신규 입사자 1명, 새로 생긴 오류 3건."""
+    b = build_c002()
+    b.employee("E109", NAMES[21], 1993, female=True)
+    b.deduction("E109", "INS", 2000000, amount=200000)                     # YE-09 보험료 공제 한도 초과
+    b.deduction("E109", "CARD", 4000000)
+    b.settle("E109", 39000000)
+    res = {r["emp_no"]: r for r in b.res}
+    res["E103"]["decided_tax"] += 20000                                    # YE-12 결정세액 산식 오류
+    b.dependent("E106", "4", "가상자녀가", 2001)                           # YE-03 자녀 연령 초과
+    return b
+
+
+def build_c004():
+    """사아유통(가상) 12명. 부모 소득 120만원 1명은 소득요건 기준이 150만원으로 오르면 결과가 달라진다(마감 후 정정 검토)."""
+    b = Builder("C004", seed=404)
+    rng = b.rng
+    for i in range(1, 13):
+        no = f"E{200 + i:03d}"
+        b.employee(no, NAMES[(i + 3) % len(NAMES)], rng.randint(1972, 1994), female=(i % 3 == 0))
+        b.deduction(no, "INS", 900000)
+        b.deduction(no, "CARD", rng.randrange(3000000, 8000000, 10000))
+        if i in (2, 5, 9):
+            b.dependent(no, "4", f"가상자녀{i}", 2013 + i % 4)               # 자녀세액공제 대상(정상)
+        if i == 3:
+            b.dependent(no, "1", "가상부모가", 1951, income=1200000)          # YE-01 부모 소득 120만원(기준 150만원으로 오르면 정상)
+        if i == 7:
+            b.dependent(no, "2", "가상부모나", 1948, female=True, income=2600000)   # YE-01 부모 소득 260만원
+        if i == 4:
+            b.dependent(no, "4", "가상자녀다", 2002)                          # YE-03 자녀 연령 초과
+        if i == 6:
+            ins = next(d for d in b.ded if d["emp_no"] == no and d["item"] == "INS")
+            ins.update({"base": 2000000, "spent": 2000000, "amount": 200000})   # YE-09 한도 초과
+        b.settle(no, rng.randrange(34000000, 82000000, 100000), prepaid_delta=rng.randrange(-200000, 200000, 1000))
+    res = {r["emp_no"]: r for r in b.res}
+    res["E210"]["gross"] = f"{res['E210']['gross']:,}"                     # YE-13 문자 형식 숫자
+    res["E211"]["decided_tax"] += 40000                                    # YE-12 결정세액 산식 오류
+    return b
+
+
+def build_c005():
+    """자차식품(가상) 10명. 고객사 확인이 필요한 중복 공제와 임직원 자료가 필요한 오류가 섞여 있다."""
+    b = Builder("C005", seed=505)
+    rng = b.rng
+    shared = None
+    for i in range(1, 11):
+        no = f"E{300 + i:03d}"
+        b.employee(no, NAMES[(i + 12) % len(NAMES)], rng.randint(1970, 1996), female=(i % 2 == 1))
+        b.deduction(no, "INS", 1000000)
+        b.deduction(no, "MED", rng.randrange(400000, 1800000, 10000))
+        b.deduction(no, "CARD", rng.randrange(2000000, 7000000, 10000))
+        if i == 2:
+            shared = b.dependent(no, "1", "가상부모라", 1949)                 # YE-05 같은 부모를 두 직원이 기본공제
+        if i == 3:
+            d = dict(shared)
+            d.update({"emp_no": no, "relation": "2"})
+            b.dep.append(d)
+        if i == 4:
+            b.dependent(no, "4", "가상자녀마", 2006, wage=7000000, income=None)   # YE-02 자녀 근로소득 초과
+        if i == 5:
+            fam = b.dependent(no, "1", "가상부모바", 1955, income=3200000, basic="N")
+            b.deduction(no, "EDU", 900000, target=fam["rrn"])                # YE-06 기본공제 아닌 가족의 교육비
+        if i == 6:
+            med = next(d for d in b.ded if d["emp_no"] == no and d["item"] == "MED")
+            med.update({"base": 1200000, "spent": 1200000, "amount": 170000})   # YE-10 의료비 공제율 불일치
+        force = {"earned_deduction": 10500000} if i == 7 else {}              # YE-16 근로소득공제 값 직접 입력
+        b.settle(no, rng.randrange(33000000, 76000000, 100000), prepaid_delta=rng.randrange(-250000, 250000, 1000), force=force)
+    r = next(x for x in b.res if x["emp_no"] == "E308")
+    r["credit_total"] += 10000                                             # YE-11 소액 합계 오류(자동 수정 대상)
+    _fix_totals(r)
+    return b
+
+
+def build_c001_2025():
+    """가나상사(가상) 2025 귀속 경정 검수 12명: 2025 기준(소득요건·보험료 한도)으로 검사돼야 하는 파일."""
+    b = Builder("C001", seed=2025, tax_year=2025)
+    rng = b.rng
+    for i in range(1, 13):
+        no = f"E{i:03d}"
+        b.employee(no, NAMES[i - 1], rng.randint(1970, 1995), female=(i % 2 == 0))
+        b.deduction(no, "INS", 1000000)
+        b.deduction(no, "CARD", rng.randrange(2000000, 8000000, 10000))
+        if i == 1:
+            b.dependent(no, "3", "가상배우자", 1984, female=True)
+        if i == 4:
+            b.dependent(no, "1", "가상부모가", 1953, income=1300000)          # YE-01 2025 기준 소득 초과
+        if i == 9:
+            ins = next(d for d in b.ded if d["emp_no"] == no and d["item"] == "INS")
+            ins.update({"base": 1200000, "spent": 1200000, "amount": 144000, "applied_cap": 144000})   # YE-09 2026 한도 적용
+        force = {"personal_total": 1500000} if i == 1 else {}                # YE-17 배우자 인적공제 누락
+        b.settle(no, rng.randrange(30000000, 80000000, 100000), prepaid_delta=rng.randrange(-300000, 300000, 1000), force=force)
+    return b
+
+
+EXTRA_SAMPLES = {   # 급한 순서 시연용 추가 샘플(고객사·귀속연도마다 하나, 기존 샘플과 겹치지 않음)
+    "연말정산_C002_2026_재제출.xlsx": build_c002_resubmit,
+    "연말정산_C004_2026.xlsx": build_c004,
+    "연말정산_C005_2026.xlsx": build_c005,
+    "연말정산_C001_2025.xlsx": build_c001_2025,
+}
+
+
+def build_extras(out_dir=SAMPLE_XLSX_DIR):
+    out = []
+    for name, fn in EXTRA_SAMPLES.items():
+        fn().save(out_dir / name)
+        out.append(out_dir / name)
+    return out
+
+
 def build_all(out_dir=SAMPLE_XLSX_DIR, reg_dir=REGRESSION_DOCS_DIR):
     main = build_main()
     p_main = out_dir / "연말정산_C001_2026.xlsx"
@@ -267,7 +387,7 @@ def build_all(out_dir=SAMPLE_XLSX_DIR, reg_dir=REGRESSION_DOCS_DIR):
     reg_dir.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(p_main, reg_dir / "regression_2026.xlsx")
     return [p_main, out_dir / "연말정산_C001_2026_추가.xlsx", out_dir / "연말정산_C002_2026.xlsx",
-            out_dir / "연말정산_C003_2026.xlsx", reg_dir / "regression_2026.xlsx"]
+            out_dir / "연말정산_C003_2026.xlsx", reg_dir / "regression_2026.xlsx", *build_extras(out_dir)]
 
 
 if __name__ == "__main__":

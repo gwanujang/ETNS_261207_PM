@@ -166,6 +166,50 @@ def requests_and_replies(conn):
     print(f"{d2['original_name']}({d2['esrm_request_no']}) 마감")
 
 
+def more_samples(conn):
+    """급한 순서를 고루 보여 주는 추가 시연(고객사·귀속연도마다 문서 하나): 회신 도착, 전년 경정, 재검수 회차, 검수 전."""
+    # 자차식품: 고객사에 중복 공제 확인 요청 → 회신 도착(반영 전)
+    d5 = _doc(conn, "SR-2026-000110")
+    at(conn, "2026-12-08 17:20")
+    st5 = workspace.state(conn, d5, OPERATOR)
+    conn.commit()
+    c5 = _open_issue(st5, "client", set()) or _open_issue(st5, "employee", set())
+    r5 = _request(conn, d5, c5, "2026-12-15", "esrm_mock", OPERATOR) if c5 else None
+    # 가나상사 2025 귀속 경정 검수: 2025 기준으로 검사, 일부 처리
+    at(conn, "2026-12-08 17:40")
+    doc = documents.save_upload(conn, "연말정산_C001_2025.xlsx", (SAMPLE_XLSX_DIR / "연말정산_C001_2025.xlsx").read_bytes(),
+                                "SR-2026-000109", 2025, OPERATOR)
+    run = engine.run_inspection(conn, doc["id"], OPERATOR)
+    workspace.state(conn, doc, OPERATOR)
+    conn.commit()
+    ids = fixable(conn, run["id"], 2)
+    if ids:
+        fixer.apply_fixes(conn, run["id"], ids, "confirm", OPERATOR)
+        conn.commit()
+    print(f"가나상사 2025 귀속 경정 검수 업로드 · 수정 {len(ids)}건")
+    at(conn, "2026-12-09 08:40")
+    if r5:
+        followup.reply(conn, d5, r5["id"], "고객사 확인: 중복 등록된 부모는 한 직원만 기본공제(가상)", OPERATOR)
+        conn.commit()
+        print("자차식품 고객사 회신 도착(반영 전)")
+    # 다라물산: 마감 다음 날 재검수 요청(SR-2026-000104) → 관리자 마감 해제 → 재제출 파일을 같은 문서의 2회차로
+    d2 = _doc(conn, "SR-2026-000103")
+    at(conn, "2026-12-09 09:30")
+    impact.reopen_document(conn, d2, ADMIN, "고객사 재검수 요청(SR-2026-000104)")
+    conn.commit()
+    d2 = _doc(conn, "SR-2026-000103")
+    r = documents.add_version(conn, d2, "연말정산_C002_2026_재제출.xlsx",
+                              (SAMPLE_XLSX_DIR / "연말정산_C002_2026_재제출.xlsx").read_bytes(), OPERATOR, request_no="SR-2026-000104")
+    workspace.recheck(conn, d2, OPERATOR)
+    conn.commit()
+    print(f"다라물산 재검수: 마감 해제 후 재제출 파일을 v{r['version']}로 넣고 다시 검사")
+    # 카타건설: 어제 들어온 검수 요청, 빈 양식만 열어 둠(검수 전)
+    at(conn, "2026-12-09 09:50")
+    workspace.create_blank(conn, "SR-2026-000111", 2026, OPERATOR2)
+    conn.commit()
+    print("카타건설 빈 양식 열기(검수 전)")
+
+
 def main():
     from scripts.init_db import main as init_main
     init_main(reset=True)
@@ -223,7 +267,40 @@ def main():
     for when in ("2026-11-21 09:00", "2026-11-25 09:00", "2026-11-26 09:00"):
         at(conn, when)
         collect(conn)
-    # (재검수는 검수 문서를 마감한 뒤에만 받는다: 다라물산은 12-08 마감 → 12-09 재검수 요청 SR-2026-000104 접수 상태)
+    at(conn, "2026-11-26 13:30")
+    run5 = upload(conn, "연말정산_C005_2026.xlsx", "SR-2026-000110")          # 자차식품(가상)
+    workspace.state(conn, _doc(conn, "SR-2026-000110"), OPERATOR)             # 작업 화면 열기(오류 추적 시작)
+    conn.commit()
+    at(conn, "2026-11-26 14:05")
+    ids = fixable(conn, run5["id"], 2, grades=("high",))
+    if ids:
+        fixer.apply_fixes(conn, run5["id"], ids, "confirm", OPERATOR)
+        conn.commit()
+        print(f"자차식품 확인 후 수정 {len(ids)}건")
+    at(conn, "2026-11-28 14:00")
+    run4 = upload(conn, "연말정산_C004_2026.xlsx", "SR-2026-000107", OPERATOR2)   # 사아유통(가상): 부모 소득요건 기준 변경 전
+    d4 = _doc(conn, "SR-2026-000107")
+    workspace.state(conn, d4, OPERATOR2)
+    conn.commit()
+    at(conn, "2026-11-28 14:30")
+    ids = fixable(conn, run4["id"], 6)
+    if ids:
+        fixer.apply_fixes(conn, run4["id"], ids, "confirm", OPERATOR2)
+        conn.commit()
+        print(f"사아유통 확인 후 수정 {len(ids)}건")
+    # 남은 판단 건은 관리자 검토 → 예외 승인(고객사 확인, 가상) → 12/1 마감. 12/6 소득요건 기준 변경으로 결과가 달라져 '정정 검토' 대상이 된다
+    at(conn, "2026-12-01 16:00")
+    st4 = workspace.state(conn, d4, OPERATOR2)
+    left = [f["issue"]["id"] for f in st4["findings"] if f.get("issue") and f["issue"]["status"] in ("open", "in_review")]
+    for iid in left:
+        issues.transition(conn, d4["id"], iid, "admin_review", OPERATOR2, "고객사 확인 자료로 현행 유지 요청(가상)")
+    at(conn, "2026-12-01 17:00")
+    for iid in left:
+        issues.transition(conn, d4["id"], iid, "accepted", ADMIN, "고객사 확인 자료 확인, 예외 승인(가상)", is_admin=True)
+    conn.commit()
+    impact.close_document(conn, _doc(conn, "SR-2026-000107"), OPERATOR2)
+    conn.commit()
+    print(f"사아유통 판단 {len(left)}건 예외 승인 후 마감")
 
     for when in ("2026-12-03 09:00", "2026-12-06 09:00"):
         at(conn, when)
@@ -260,6 +337,7 @@ def main():
 
     # ── v2.2: 처리 주체별 요청·회신, 관리자 검토, 마감 ─────────
     requests_and_replies(conn)
+    more_samples(conn)
 
     # 정리: 시계를 실제 시각으로 되돌림
     set_clock(None)
