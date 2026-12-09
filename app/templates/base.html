@@ -26,6 +26,7 @@
         <a href="{{ url_for('main.users') }}">사용자·고객사 배정</a>
         <a href="{{ url_for('main.settings') }}">설정</a>
         <a href="{{ url_for('main.audit_logs') }}">감사 로그</a>
+        {% if app_settings.sample_mode %}<a href="{{ url_for('main.demo_samples_page') }}">시연 샘플 넣기</a>{% endif %}
         {% if app_settings.presentation_mode %}<a href="{{ url_for('replay.page') }}">리플레이(발표 모드)</a>{% endif %}
       </div>
     </div>

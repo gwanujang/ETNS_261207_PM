@@ -172,6 +172,25 @@ def _audit_query(conn):
     return rows(conn, sql + " ORDER BY id DESC LIMIT 1000", args)
 
 
+# ── 시연 샘플(관리자): 급한 순서를 고루 보여 주는 가상 문서 추가 ─────────
+@bp.route("/admin/demo-samples", methods=["GET", "POST"])
+@admin_required
+def demo_samples_page():
+    from app.services import demo_samples
+    conn = get_db()
+    steps = demo_samples.plan(conn)
+    if request.method == "POST":
+        if not steps:
+            flash("넣을 샘플이 없습니다(이미 모두 있음).", "ok")
+            return redirect(url_for("main.demo_samples_page"))
+        log = demo_samples.apply(conn, steps)
+        audit.log(conn, actor(), "DEMO_SAMPLES_LOAD", "system", "demo_samples", {"steps": demo_samples.describe(steps), "result": log})
+        conn.commit()
+        flash("시연 샘플을 넣었습니다: " + " / ".join(log), "ok")
+        return redirect(url_for("work.start"))
+    return render_template("demo_samples.html", steps=demo_samples.describe(steps))
+
+
 # ── 사용자·고객사 배정(관리자) ─────────────────────────────
 @bp.route("/users")
 @admin_required

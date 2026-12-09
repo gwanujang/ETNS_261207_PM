@@ -1,0 +1,17 @@
+{% extends "base.html" %}{% import "_m.html" as m with context %}
+{% block title %}시연 샘플{% endblock %}
+{% block content %}
+<h1>시연 샘플 넣기</h1>
+<p class="muted small" style="margin-top:-10px">첫 화면 '이어서 검수 · 급한 순서'가 우선순위 단계별로 고루 보이도록 가상 문서를 넣습니다. 모두 가상 데이터이고, 고객사·귀속연도에 이미 문서가 있으면 건너뜁니다(중복 없음). 업무 기준일은 바꾸지 않습니다.</p>
+{% if steps %}
+<div class="card">
+  <b>넣을 것 ({{ steps|length }})</b>
+  <ul>{% for s in steps %}<li>{{ s }}</li>{% endfor %}</ul>
+  <form method="post" onsubmit="this.querySelector('button').disabled=true; this.querySelector('button').innerText='넣는 중… (최대 1분)'">{{ m.csrf() }}
+    <button class="btn primary">이대로 넣기</button>
+  </form>
+</div>
+{% else %}
+<div class="card">넣을 샘플이 없습니다. 모두 이미 들어 있습니다.</div>
+{% endif %}
+{% endblock %}
