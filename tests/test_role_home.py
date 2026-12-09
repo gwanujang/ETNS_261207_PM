@@ -18,7 +18,7 @@ def test_everyone_gets_the_same_work_home(admin, operator, conn, sample_xlsx):
     _upload(operator, conn, sample_xlsx)
     for c in (operator, admin):
         html = _html(c, "/work")
-        assert "무엇부터 할까요?" in html and "새 엑셀 올리기" in html and "이어서 검수 · 급한 순서" in html
+        assert 'id="now-title"' in html and "새 엑셀 올리기" in html and "지금 할 일 · 급한 순서" in html
         assert "결재 대기" not in html                                 # 내부 결재 끔(기본)
     assert "팀 현황" in _html(admin, "/work") and "/work?view=operator" in _html(admin, "/work")
     assert "팀 현황" not in _html(operator, "/work")
@@ -44,9 +44,9 @@ def test_standards_check_strip_for_uncertain_changes(operator, conn):
     operator.post("/amendments/collect", data={"_csrf": operator.tok})   # 귀속연도 미확인 개정 = 사람 확인 필요
     conn.commit()
     html = _html(operator, "/work")
-    assert "기준 확인 필요" in html and "/amendments/" in html
+    assert 'class="std-alert"' in html and "/amendments/" in html
     _approval(conn, True)
-    assert "기준 확인 필요" not in _html(operator, "/work")                # 내부 결재 중이면 운영 권한자 몫
+    assert 'class="std-alert"' not in _html(operator, "/work")        # 내부 결재 중이면 운영 권한자 몫
 
 
 def test_approval_mode_unlock_request_and_queue(admin, operator, conn, sample_xlsx):
@@ -64,3 +64,21 @@ def test_approval_mode_unlock_request_and_queue(admin, operator, conn, sample_xl
     assert "결재 대기" not in _html(operator, "/work")
     assert _api(admin, f"/api/docs/{doc_id}/reopen", {"reason": "해제"})["ok"]
     assert "고객사 재검수 요청" not in _html(admin, "/work")                                       # 처리되면 빠짐
+
+
+def test_start_page_layout_upload_then_now_list(operator, conn, sample_xlsx):
+    """머리말 → 기준 확인 필요(강조 배너) → 새 엑셀 올리기·새로 입력하기 → 지금 할 일 · 급한 순서(진행 막대). 1번 행 강조."""
+    doc_id = _upload(operator, conn, sample_xlsx)
+    operator.post("/amendments/collect", data={"_csrf": operator.tok})
+    conn.commit()
+    _state(operator, doc_id)
+    html = _html(operator, "/work")
+    i_std, i_up, i_now = html.index('class="std-alert"'), html.index("새 엑셀 올리기"), html.index("지금 할 일 · 급한 순서")
+    assert i_std < i_up < i_now
+    assert 'class="rs-row lv-' in html and " first" in html.split('class="rs-row lv-', 1)[1][:30]
+    assert 'role="progressbar"' in html and "확인하기 →" in html
+    req = next(r["request_no"] for r in conn.execute(
+        "SELECT * FROM esrm_mock_requests WHERE client_code<>'C001' AND request_type='연말정산 검수' AND status NOT IN ('완료','취소')"))
+    assert "시작 전 요청" in html and f"req={req}" in html                 # 시작 안 한 요청은 업로드 칸 바로 위
+    sel = _html(operator, f"/work?req={req}")
+    assert f'value="{req}" selected' in sel

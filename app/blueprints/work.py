@@ -47,8 +47,12 @@ def start():
                                                     (view_user["id"],))] if view_user else []
     years = sorted(versions.tax_years(conn), reverse=True)
     onboard = not view_user and workspace.get_prefs(conn, g.user["id"], "onboarded") is None
-    return render_template("work_start.html", reqs=_requests(conn), years=years, recent=recent, urgent_total=urgent_total,
-                           onboard=onboard, home=home, view_user=view_user, view_clients=view_clients)
+    reqs = _requests(conn)
+    from app.services import next_steps
+    fresh = [] if view_user else next_steps.new_requests(conn, reqs)     # 시작 전 요청(업로드 칸 바로 위)
+    return render_template("work_start.html", reqs=reqs, years=years, recent=recent, urgent_total=urgent_total,
+                           onboard=onboard, home=home, view_user=view_user, view_clients=view_clients,
+                           fresh=fresh, sel_req=request.args.get("req", ""))
 
 
 @bp.route("/work/upload", methods=["POST"])

@@ -43,6 +43,31 @@
   .rs-act .also { display: block; font-weight: 400; color: #6b7280; font-size: 12px; }
   @media (max-width: 900px) { .rs-row { grid-template-columns: 34px 1fr; gap: 8px 12px; } .rs-mid, .rs-act { grid-column: 2; } .rs-act { text-align: left; } }
   .adm-sec { margin-top: 22px; }
+  .now-n { display: inline-grid; place-items: center; min-width: 28px; height: 26px; padding: 0 8px; border-radius: 13px; background: var(--brand); color: #fff; font-size: 14px; vertical-align: middle; }
+  .now-tag { display: inline-block; font-size: 12px; font-weight: 800; padding: 2px 9px; border-radius: 10px; background: #f1f2f5; color: #4b5563; }
+  .now-tag.k-overdue { background: #fde8e8; color: #c81e1e; }
+  .now-tag.k-replied, .now-tag.k-review { background: #fff1e6; color: #c2410c; }
+  .now-tag.k-admin { background: #eef2ff; color: #4338ca; }
+  .rs-row .hint { font-size: 13px; color: #374151; margin-top: 3px; }
+  .rs-row.first { border: 2px solid var(--brand); background: linear-gradient(90deg, #fff4ec, #fff 55%); padding: 18px 20px; box-shadow: var(--shadow); }
+  .rs-row.first .rs-rank { background: var(--brand) !important; color: #fff !important; width: 40px; height: 40px; font-size: 18px; }
+  .rs-row.first .nm { font-size: 16px; }
+  .rs-act .btn { pointer-events: none; }
+  /* 기준 확인 배너(std-alert) */
+  .std-alert { display: grid; grid-template-columns: 56px 1fr; gap: 16px; margin: 0 0 22px; padding: 20px 22px; border-radius: 18px; color: #fff;
+               background: linear-gradient(120deg, #1d2452 0%, #2b2f7a 45%, #ff6a2b 140%); box-shadow: 0 12px 30px rgba(29,36,82,.25); }
+  .std-ic { width: 56px; height: 56px; border-radius: 16px; display: grid; place-items: center; font-size: 28px; background: rgba(255,255,255,.14); }
+  .std-alert h2 { margin: 2px 0 4px; font-size: 21px; color: #fff; display: flex; align-items: center; gap: 8px; }
+  .std-n { display: inline-grid; place-items: center; min-width: 26px; height: 26px; padding: 0 8px; border-radius: 13px; background: #ff6a2b; color: #fff; font-size: 14px; }
+  .std-alert p { margin: 0 0 10px; color: rgba(255,255,255,.82); font-size: 13.5px; }
+  .std-item { display: flex; align-items: center; gap: 12px; justify-content: space-between; padding: 12px 14px; margin-top: 8px; border-radius: 12px;
+              background: rgba(255,255,255,.1); border: 1px solid rgba(255,255,255,.18); color: #fff; }
+  .std-item:hover, .std-item:focus-visible { background: rgba(255,255,255,.18); text-decoration: none; }
+  .std-sub { display: block; font-size: 12.5px; color: rgba(255,255,255,.75); margin-top: 2px; }
+  .std-go { white-space: nowrap; background: #fff; color: #c2410c; font-weight: 800; font-size: 13.5px; padding: 8px 14px; border-radius: 10px; }
+  .fresh { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 10px; font-size: 13.5px; }
+  .fresh .chip { padding: 4px 11px; border-radius: 14px; background: #e7f0ff; color: #1d4ed8; font-weight: 700; font-size: 12.5px; }
+  .fresh .chip.on { background: #1d4ed8; color: #fff; }
   .std-strip { margin: 0 0 22px; padding: 16px 18px; background: #fffaf3; border: 1px solid #fde3c8; border-radius: 16px; }
   .std-strip .dec-item.wide:last-child { margin-bottom: 0; }
   .cnt-pill { display: inline-grid; place-items: center; min-width: 24px; height: 22px; padding: 0 7px; border-radius: 11px; background: #eef0f3;
@@ -83,7 +108,7 @@
     <form method="post" action="{{ url_for('work.upload') }}" enctype="multipart/form-data">{{ m.csrf() }}
       <select name="request_no" required aria-label="ESRM 요청">
         <option value="">ESRM 요청 선택</option>
-        {% for r in reqs %}<option value="{{ r.request_no }}">{{ r.request_no }} · {{ r.client_name }} · {{ r.tax_year }} 귀속 {{ r.request_type }}</option>{% endfor %}
+        {% for r in reqs %}<option value="{{ r.request_no }}"{{ ' selected' if r.request_no == sel_req }}>{{ r.request_no }} · {{ r.client_name }} · {{ r.tax_year }} 귀속 {{ r.request_type }}</option>{% endfor %}
       </select>
       <input type="file" name="file" accept=".xlsx" required aria-label="엑셀 파일">
       <button class="btn">올리고 검사하기 →</button>
@@ -97,7 +122,7 @@
     <form method="post" action="{{ url_for('work.new') }}">{{ m.csrf() }}
       <select name="request_no" required aria-label="ESRM 요청">
         <option value="">ESRM 요청 선택</option>
-        {% for r in reqs %}<option value="{{ r.request_no }}">{{ r.request_no }} · {{ r.client_name }} · {{ r.tax_year }} 귀속 {{ r.request_type }}</option>{% endfor %}
+        {% for r in reqs %}<option value="{{ r.request_no }}"{{ ' selected' if r.request_no == sel_req }}>{{ r.request_no }} · {{ r.client_name }} · {{ r.tax_year }} 귀속 {{ r.request_type }}</option>{% endfor %}
       </select>
       <button class="btn primary">빈 양식 열기 →</button>
     </form>
@@ -106,17 +131,24 @@
 </div>
 {% endmacro %}
 {% macro urgent_list(items, total, title=None) %}
+{% set WHY = {'overdue': ('기한이 지난 요청이 있습니다. 다시 연락하거나 요청을 정리하세요.', '요청 확인하기'),
+              'replied': ('받은 회신을 값에 반영하세요.', '회신 반영하기'),
+              'review': ('기준이 바뀌어 다시 봐야 할 항목이 있습니다.', '재검토하기'),
+              'admin': ('판단을 넘긴 항목이 있습니다. 예외로 처리하거나 돌려보내세요.', '검토하기'),
+              'todo': ('남은 오류를 이어서 고치세요.', '이어서 검수'),
+              'before': ('엑셀을 넣고 검사를 시작하세요.', '열기')} %}
 <section class="resume" aria-labelledby="resume-title">
-  <div class="resume-head"><h2 id="resume-title">{{ title or "이어서 검수 · 급한 순서" }}</h2>
-    <span class="small muted" title="기한 지난 요청 → 회신 반영 → 세법 변경 재검토 → 관리자 검토 → 남은 오류 많은 문서 → 검수 전">우선순위: 기한 지남 › 회신 반영 › 세법 재검토 › 남은 오류</span>
+  <div class="resume-head"><h2 id="resume-title">{{ title or "지금 할 일 · 급한 순서" }} {% if total %}<span class="now-n">{{ total }}</span>{% endif %}</h2>
+    <span class="small muted" title="기한 지난 요청 → 회신 반영 → 세법 변경 재검토 → 관리자 검토 → 남은 오류 많은 문서 → 검수 전">{% if not title %}<b>1번</b>부터 처리하세요 · {% endif %}기한 지남 › 회신 반영 › 세법 재검토 › 남은 오류</span>
     <span class="spacer"></span><a href="{{ url_for('work.my_documents') }}" class="small">내 문서 전체 보기 →</a></div>
-  {% for d in items %}{% set p = d.p %}{% set t = d.top %}
-  <a class="rs-row lv-{{ t.key }}" href="{{ d.link }}" aria-label="우선순위 {{ d.rank }}위, {{ t.label }} {{ t.detail }}. {{ d.client_name or d.client_code }} {{ d.tax_year }}년 {{ d.request_type or "연말정산" }}, 문서 {{ d.id }}번{% if p.pct is not none %}, 진행률 {{ p.pct }}%{% endif %}. 열기">
+  {% for d in items %}{% set p = d.p %}{% set t = d.top %}{% set w = WHY.get(t.key, ('', '열기')) %}
+  <a class="rs-row lv-{{ t.key }}{{ ' first' if loop.first }}" href="{{ d.link }}" aria-label="우선순위 {{ d.rank }}위, {{ t.label }} {{ t.detail }}. {{ d.client_name or d.client_code }} {{ d.tax_year }}년 {{ d.request_type or "연말정산" }}, 문서 {{ d.id }}번{% if p.pct is not none %}, 진행률 {{ p.pct }}%{% endif %}. {{ w[1] }}">
     <span class="rs-rank" aria-hidden="true">{{ d.rank }}</span>
     <div>
-      <div class="rs-why"><span class="badge {{ {'overdue':'err','replied':'warn','review':'warn','admin':'info'}.get(t.key, '') }}">{{ t.label }}</span> <b>{{ t.detail }}</b>
+      <div class="rs-why"><span class="now-tag k-{{ t.key }}">{{ t.label }}</span> <b>{{ t.detail }}</b>
         {% for r in d.reasons[1:] %}<span class="small muted"> · {{ r.label }} {{ r.count if r.count }}</span>{% endfor %}</div>
       <div class="nm">{{ d.client_name or d.client_code }} · {{ d.tax_year }}년 <b class="rtype">{{ d.request_type or "연말정산" }}</b> <span class="small muted" style="font-weight:400">/ {{ d.cur_request_no }}</span></div>
+      <div class="hint">{{ w[0] }}</div>
       <div class="sub">{{ d.original_name }} · 문서 #{{ d.id }} · 마지막 작업 {{ p.last_worked[:16] }}{% if p.closed %} · <span class="badge">마감</span>{% endif %}</div>
     </div>
     <div class="rs-mid">
@@ -128,7 +160,7 @@
         {% elif p.kind == 'clean' %}<span class="badge ok">발견된 오류 없음</span>{% else %}<span class="badge">검수 전</span>{% endif %}</div>
       {% endif %}
     </div>
-    <div class="rs-act">열기 →</div>
+    <div class="rs-act"><span class="btn {{ 'primary' if loop.first else '' }} small">{{ w[1] }} →</span></div>
   </a>
   {% else %}<div class="empty">지금 급한 일이 없습니다.{% if not title %} 새 요청은 위에서 시작하세요.{% endif %}</div>{% endfor %}
   {% if total > items|length %}<div class="small muted" style="margin-top:4px">급한 일이 있는 문서 {{ total }}개 중 상위 {{ items|length }}개 · <a href="{{ url_for('work.my_documents') }}">전체 보기</a></div>{% endif %}
@@ -146,21 +178,24 @@
 
 {% else %}
 <div class="start-head">
-  <div class="eyebrow">연말정산 작업</div>
-  <h1>무엇부터 할까요?</h1>
+  <div class="eyebrow">{{ current_user.display_name }}님, 연말정산 작업</div>
+  <h1 id="now-title">무엇부터 할까요?</h1>
   <p class="muted" style="margin:0">엑셀을 올리거나 화면에서 입력하면, 오른쪽에 틀린 곳·이유·고칠 값이 바로 나옵니다. 기준은 뒤에서 최신 상태로 유지됩니다.</p>
 </div>
 
 {% if home and home.standards %}
-<section class="std-strip" aria-labelledby="std-title">
-  <div class="resume-head"><h2 id="std-title">기준 확인 필요 <span class="cnt-pill hot">{{ home.standards|length }}</span></h2>
-    <span class="small muted">확실한 변경은 자동 반영됩니다. 아래는 법률안·적용 연도 미확인·추정 값처럼 사람이 확인해야 하는 것만입니다.</span>
-    <span class="spacer"></span><a class="small" href="{{ url_for('work.news') }}">기준 변경 소식 →</a></div>
-  {% for it in home.standards %}
-  <a class="dec-item wide" href="{{ it.link }}"><b>{{ it.title }}</b><span class="small muted">{{ it.sub }}</span><span class="go">확인 →</span></a>
-  {% endfor %}
+<section class="std-alert" role="alert" aria-labelledby="std-title">
+  <div class="std-ic" aria-hidden="true">⚖</div>
+  <div class="std-main">
+    <h2 id="std-title">기준 확인 필요 <span class="std-n">{{ home.standards|length }}</span></h2>
+    <p>확실한 세법 변경은 자동 반영됩니다. 아래는 사람이 확인해야 반영되는 것입니다. 확인 전까지 관련 검수는 지금 기준으로 진행됩니다.</p>
+    {% for it in home.standards %}
+    <a class="std-item" href="{{ it.link }}"><span><b>{{ it.title.split(': ', 1)[-1] }}</b><span class="std-sub">{{ it.sub }}</span></span><span class="std-go">확인하기 →</span></a>
+    {% endfor %}
+  </div>
 </section>
 {% endif %}
+
 {% if home and home.decisions is not none %}
 <section class="adm-sec" aria-labelledby="dec-title">
   <div class="resume-head"><h2 id="dec-title">결재 대기 <span class="cnt-pill {{ 'hot' if home.decision_total }}">{{ home.decision_total }}</span></h2>
@@ -181,6 +216,8 @@
 </section>
 {% endif %}
 
+<div id="new"></div>
+{% if fresh %}<div class="fresh"><b>시작 전 요청 {{ fresh|length }}</b>{% for r in fresh %}<a href="{{ url_for('work.start', req=r.request_no) }}#new" class="chip{{ ' on' if r.request_no == sel_req }}">{{ r.label }}</a>{% endfor %}<span class="small muted">누르면 아래 칸에 요청이 선택됩니다</span></div>{% endif %}
 {{ upload_cards() }}
 
 {{ urgent_list(recent, urgent_total) }}
