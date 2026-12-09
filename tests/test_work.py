@@ -33,7 +33,7 @@ def test_operator_sees_three_menus(operator):
     r = operator.get("/", follow_redirects=True)
     html = r.data.decode()
     assert "무엇부터 할까요?" in html                      # 첫 화면 = 작업 시작
-    assert [t.strip() for t in _nav(html)] == ["작업", "내 문서", "기준 변경 소식"]
+    assert [t.strip() for t in _nav(html)] == ["작업", "내 문서", "미해결·요청", "기준 변경 소식"]
     assert "관리 ▾" not in html
     assert "세 단계면 끝납니다" in html                    # 첫 로그인 3단계 안내
     assert _api(operator, "/api/onboarded", {})["ok"]

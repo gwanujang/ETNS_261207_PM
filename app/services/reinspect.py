@@ -73,12 +73,23 @@ def run_for_version(conn, version_id, changed_rules, actor="system"):
                        (dumps({"version": v["label"], "rules": changed_rules}), now_str())).lastrowid
     docs = affected_documents(conn, v["tax_year"], changed_rules) if changed_rules else []
     changed_docs = 0
+    from app.services import impact
     for d, prev in docs:
+        if d["closed_at"]:
+            # 마감 문서: 결과를 덮어쓰지 않고(새 검수 실행 없음) 달라지면 '정정 검토 대상' 이슈만 만든다
+            diff, is_changed = impact.check_closed(conn, d, prev, v, changed_rules, actor)
+            conn.execute("INSERT INTO reinspect_results(rule_set_version_id, document_id, prev_run_id, new_run_id, changed, diff, notified, "
+                         "created_at) VALUES (?,?,?,?,?,?,?,?)",
+                         (version_id, d["id"], prev["id"], prev["id"], 1 if is_changed else 0, dumps(diff), 1 if is_changed else 0, now_str()))
+            changed_docs += 1 if is_changed else 0
+            continue
         new = engine.run_inspection(conn, d["id"], actor=actor, trigger="rule_update", parent_run_id=prev["id"],
                                     version_id=version_id, record_esrm=False)
         diff = compare(engine.run_findings(conn, prev["id"]), engine.run_findings(conn, new["id"]))
         valid, invalid = _carry_over(conn, d["id"], new["id"], prev["id"])
         diff["applied_still_valid"], diff["applied_without_basis"] = valid, invalid
+        diff["impact_delta"] = impact._impact_sum(conn, new["id"]) - impact._impact_sum(conn, prev["id"])
+        diff["employees"] = impact._employees(conn, d)
         is_changed = new["result_hash"] != prev["result_hash"]
         conn.execute("INSERT INTO reinspect_results(rule_set_version_id, document_id, prev_run_id, new_run_id, changed, diff, notified, created_at) "
                      "VALUES (?,?,?,?,?,?,?,?)",

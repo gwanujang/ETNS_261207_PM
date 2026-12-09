@@ -33,10 +33,28 @@ def build(conn, user):
         for a in rows(conn, "SELECT id, title, hold_reason FROM amendment_items WHERE hold_reason IS NOT NULL "
                             "AND hold_reason<>'' AND stage<>'closed' ORDER BY updated_at DESC"):
             nxt.append({"title": f"개정 확인 필요: {a['title']}", "sub": a["hold_reason"][:80], "link": f"/amendments/{a['id']}"})
+    from app.services import access, settings_service
+    today = settings_service.today(conn).isoformat()
+    scope, sargs = access.scope_sql(conn, user)
+    late = conn.execute("SELECT COUNT(*) FROM requests r JOIN documents d ON d.id=r.document_id WHERE d.deleted_at IS NULL "
+                        "AND r.status='sent' AND r.due_date IS NOT NULL AND r.due_date < ?" + scope, (today, *sargs)).fetchone()[0]
+    if late:
+        urgent.append({"title": f"회신 기한 지난 요청 {late}건", "sub": "다시 연락하거나 요청을 정리하세요",
+                       "link": "/issues?tab=overdue"})
+    replied = conn.execute("SELECT COUNT(*) FROM issues i JOIN documents d ON d.id=i.document_id WHERE d.deleted_at IS NULL "
+                           "AND i.status='replied'" + scope, sargs).fetchone()[0]
+    if replied:
+        nxt.append({"title": f"회신 반영 필요 {replied}건", "sub": "회신 내용대로 값을 고치면 재검수로 해결이 확인됩니다",
+                    "link": "/issues?tab=replied"})
+    if admin:
+        n = conn.execute("SELECT COUNT(*) FROM issues i JOIN documents d ON d.id=i.document_id WHERE d.deleted_at IS NULL "
+                         "AND i.status='admin_review'" + scope, sargs).fetchone()[0]
+        if n:
+            nxt.append({"title": f"관리자 검토 요청 {n}건", "sub": "예외 승인 또는 반려를 결정하세요", "link": "/issues?tab=admin"})
     for d in rows(conn, "SELECT d.id, d.original_name, d.esrm_request_no, s.open_count, s.stage1, s.stage2 FROM documents d "
                         "LEFT JOIN work_summary s ON s.document_id=d.id WHERE d.deleted_at IS NULL "
-                        "AND (s.open_count>0 OR s.document_id IS NULL) "
-                        "ORDER BY COALESCE(s.updated_at, d.uploaded_at) DESC LIMIT 5"):
+                        "AND (s.open_count>0 OR s.document_id IS NULL)" + scope +
+                        " ORDER BY COALESCE(s.updated_at, d.uploaded_at) DESC LIMIT 5", sargs):
         sub = (f"남은 {d['open_count']}건(①{d['stage1']} / ②{d['stage2']})" if d["open_count"] is not None
                else "아직 열어 보지 않음")
         nxt.append({"title": f"이어서 검토: {d['original_name']}", "sub": f"{sub} · {d['esrm_request_no']}",

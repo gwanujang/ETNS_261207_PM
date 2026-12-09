@@ -2,11 +2,11 @@
 import csv
 import io
 
-from flask import Blueprint, Response, flash, redirect, render_template, request, url_for
+from flask import Blueprint, Response, flash, g, redirect, render_template, request, url_for
 
 from app.blueprints.auth import actor
 from app.db import get_db, rows
-from app.services import audit, esrm_service
+from app.services import access, audit, esrm_service
 
 bp = Blueprint("esrm", __name__, url_prefix="/esrm")
 
@@ -28,6 +28,8 @@ def history_csv():
     w = csv.writer(buf)
     w.writerow(["id", "request_no", "client", "event_type", "status", "created_at", "sent_at", "payload"])
     for e in esrm_service.history(conn, **_filters(), limit=10000):
+        if not access.can_see_client(conn, g.user, e["client_code"]):
+            continue
         w.writerow([e["id"], e["request_no"], e["client_name"] or e["client_code"], e["event_type"], e["status"], e["created_at"],
                     e["sent_at"], e["payload"]])
     audit.log(conn, actor(), "REPORT_DOWNLOAD", "esrm", "csv", commit=True)

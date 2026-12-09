@@ -1,5 +1,5 @@
 {
-  "_comment": "로컬 개발용 초기 계정. must_change가 true면 첫 로그인 시 비밀번호 변경이 강제된다.",
+  "_comment": "로컬 개발용 초기 계정. must_change가 true면 첫 로그인 시 비밀번호 변경이 강제된다. clients: 담당자에게 배정할 고객사(관리자는 전체).",
   "users": [
     {
       "username": "admin",
@@ -13,7 +13,22 @@
       "display_name": "담당자",
       "role": "operator",
       "password": "1234",
-      "must_change": false
+      "must_change": false,
+      "clients": [
+        "C001",
+        "C002"
+      ]
+    },
+    {
+      "username": "operator2",
+      "display_name": "담당자2",
+      "role": "operator",
+      "password": "1234",
+      "must_change": false,
+      "clients": [
+        "C003",
+        "C004"
+      ]
     }
   ]
 }

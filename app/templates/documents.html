@@ -19,7 +19,7 @@
 </form>
 
 <table>
-  <thead><tr><th>문서</th><th>ESRM 요청</th><th>고객사</th><th>귀속</th><th>남은 항목(①/②)</th><th>수정본</th><th>올린 날</th><th>ESRM 기록</th>{% if current_user.role == 'admin' %}<th></th>{% endif %}</tr></thead>
+  <thead><tr><th>문서</th><th>ESRM 요청</th><th>고객사</th><th>귀속</th><th>남은 항목(①/②)</th><th>해결 · 회신 대기</th><th>수정본</th><th>올린 날</th><th>ESRM 기록</th>{% if current_user.role == 'admin' %}<th></th>{% endif %}</tr></thead>
   <tbody>
   {% for d in docs %}
   <tr>
@@ -28,6 +28,7 @@
     <td>{{ d.client_name or d.client_code }}</td>
     <td>{{ d.tax_year }}</td>
     <td>{% if d.open_count is none %}<span class="badge">열어서 확인</span>{% elif d.open_count %}<span class="badge err">{{ d.open_count }}</span> <span class="small muted">{{ d.stage1 }} / {{ d.stage2 }}</span>{% else %}<span class="badge ok">없음</span>{% endif %}</td>
+    <td class="small">{% if d.iss_n %}해결 {{ d.iss_res }}/{{ d.iss_n }}{% if d.iss_wait %} · <span class="badge warn">대기 {{ d.iss_wait }}</span>{% endif %}{% else %}<span class="muted">-</span>{% endif %}</td>
     <td>{% if d.revision_no %}{{ d.revision_no }}판{% else %}<span class="muted">원본</span>{% endif %}</td>
     <td class="small">{{ (d.uploaded_at or '')[:16] }}</td>
     <td>

@@ -24,6 +24,7 @@
       <input type="hidden" name="tax_year" value="{{ d.tax_year }}">
       <input type="file" name="file" accept=".xlsx" id="upFile">
     </form>
+    <button class="btn" id="closeBtn" type="button" title="검토를 끝내고 마감합니다. 마감 후에는 기준이 바뀌어도 결과를 덮어쓰지 않고 '정정 검토 대상'으로만 알립니다.">마감</button>
     <button class="btn" id="upBtn" type="button">📤 엑셀 올리기</button>
     <a class="btn primary" href="{{ url_for('work.download', doc_id=d.id) }}" id="dlBtn">⬇ 수정본 받기</a>
   </div>
@@ -33,11 +34,15 @@
   ⚠️ 이 문서에 영향 주는 기준 변경 <b id="noticeN">0</b>건 · <button class="btn small primary" id="recheckBtn" type="button">다시 검사</button>
 </div>
 
+<div class="wk-closed" id="closedBox" hidden></div>
+<div class="wk-closed corr" id="corrBox" hidden></div>
+
 <div class="wk-stages" role="tablist" aria-label="검토 단계">
   <button class="stg on" data-stage="1" role="tab">① {{ stage_labels['1'] }} <span class="n" id="cnt1">-</span></button>
   <button class="stg" data-stage="2" role="tab">② {{ stage_labels['2'] }} <span class="n" id="cnt2">-</span></button>
   <span class="small muted wk-legend"><i class="lg err"></i>오류 <i class="lg chk"></i>확인 필요 · 칸을 고치면 0.5초 뒤 그 행만 다시 검사합니다</span>
 </div>
+<div class="wk-prog" id="prog" aria-label="검수·해결 현황"></div>
 
 <div class="wk-main">
   <section class="wk-sheet">
@@ -56,12 +61,28 @@
 </div>
 
 <dialog id="reqDlg" class="wk-dlg">
-  <h3 style="margin:0 0 6px">확인 요청 초안</h3>
-  <p class="small muted" style="margin:0 0 10px">자동으로 보내지 않습니다. 복사해서 고객사 담당자에게 메일·메신저로 보내세요. 회신 전까지 이 항목은 고치지 않는 것을 권합니다.</p>
-  <textarea id="reqText" rows="11" readonly></textarea>
+  <h3 style="margin:0 0 4px" id="reqTitle">확인 요청</h3>
+  <p class="small muted" style="margin:0 0 8px">실제로 보내지 않습니다. 내용을 검토·수정한 뒤 복사해서 회사가 정한 경로로 전달하고, 여기에는 <b>전달했다는 기록</b>만 남깁니다.</p>
+  <div class="small" id="reqMeta"></div>
+  <ul class="small" id="reqItems" style="margin:6px 0 8px 18px;padding:0"></ul>
+  <textarea id="reqText" rows="11"></textarea>
+  <div class="row" style="gap:10px;margin-top:8px;flex-wrap:wrap">
+    <label class="small">회신 기한 <input type="date" id="reqDue"></label>
+    <label class="small">전달 방법 <select id="reqChannel"></select></label>
+  </div>
   <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px">
-    <button class="btn" type="button" id="reqClose">닫기</button>
-    <button class="btn primary" type="button" id="reqCopy">복사하기</button>
+    <button class="btn" type="button" id="reqClose">취소</button>
+    <button class="btn" type="button" id="reqCopy">복사하기</button>
+    <button class="btn primary" type="button" id="reqSend">전달 기록 남기기</button>
+  </div>
+</dialog>
+<dialog id="noteDlg" class="wk-dlg">
+  <h3 style="margin:0 0 4px" id="noteTitle"></h3>
+  <p class="small muted" style="margin:0 0 8px" id="noteDesc"></p>
+  <textarea id="noteText" rows="5"></textarea>
+  <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px">
+    <button class="btn" type="button" id="noteClose">취소</button>
+    <button class="btn primary" type="button" id="noteOk">확인</button>
   </div>
 </dialog>
 {% endblock %}
@@ -71,6 +92,7 @@
 <script>
 (function () {
   const DOC_ID = {{ d.id }};
+  const ROLE = {{ g.user.role|tojson }};
   const CSRF = {{ csrf_token()|tojson }};
   const API = {{ url_for('work.api_state', doc_id=d.id)|tojson }}.replace(/\/state$/, "");
   const VALIDATE = {{ url_for('work.api_validate_row')|tojson }};
@@ -86,7 +108,8 @@
     let r, j;
     try {
       r = await fetch(url, {method: method || (body === undefined ? "GET" : "POST"),
-        headers: {"Content-Type": "application/json", "X-CSRF-Token": CSRF},
+        headers: {"Content-Type": "application/json", "X-CSRF-Token": CSRF,
+                  "X-Base-Revision": ST && ST.document ? String(ST.document.revision) : ""},
         body: body === undefined ? undefined : JSON.stringify(body)});
       j = await r.json();
     } catch (e) { return {ok: false, error: "서버와 연결하지 못했습니다"}; }
@@ -99,11 +122,44 @@
     const el = $("status"); el.textContent = msg || ""; el.className = "wk-status " + (kind || "");
     clearTimeout(stT); if (kind === "ok") stT = setTimeout(() => { el.textContent = ""; }, 3500);
   }
-  function mask(v) { const m = String(v).match(/^(\d{6})-?(\d)(\d{6})$/); return m ? m[1] + "-" + m[2] + "******" : String(v); }
+  // 주민번호 형태면 자릿수가 틀려도(예: 뒷자리 6자리) 앞 6자리와 성별 자리만 남기고 가린다
+  function mask(v) {
+    const m = String(v).trim().match(/^(\d{6})[-\s]?(\d)(\d{3,9})$/);
+    return m ? m[1] + "-" + m[2] + "*".repeat(m[3].length) : String(v);
+  }
   function sheetOf(k) { return ST.sheets.find(s => s.key === k); }
   function firstCol(k) { const s = sheetOf(k); return s && s.columns.length ? s.columns[0].key : null; }
   function colOf(f) { return f.column_key || firstCol(f.sheet_key); }
-  function visible() { return ST.findings.filter(f => f.stage === stage && !f.skipped); }
+  // 현황 바의 숫자를 누르면 그 조건의 카드만(두 단계 모두에서) 보여 준다
+  let FILTER = null;
+  const OPEN = s => s === "open" || s === "in_review";
+  const FILTERS = {
+    operator: {label: "담당자 처리", pred: i => (i.owner === "operator" || i.owner === "system") && OPEN(i.status)},
+    employee_todo: {label: "임직원 요청 필요", pred: i => i.owner === "employee" && OPEN(i.status)},
+    employee_wait: {label: "임직원 회신 대기", pred: i => i.owner === "employee" && i.status === "waiting"},
+    client_todo: {label: "고객사 요청 필요", pred: i => i.owner === "client" && OPEN(i.status)},
+    client_wait: {label: "고객사 회신 대기", pred: i => i.owner === "client" && i.status === "waiting"},
+    replied: {label: "회신 접수 · 반영 필요", pred: i => i.status === "replied"},
+    admin: {label: "관리자 검토", pred: i => i.status === "admin_review" || (i.owner === "admin" && OPEN(i.status))},
+    overdue: {label: "기한 지남", pred: (i, f) => i.status === "waiting" && f.request && f.request.due_date && f.request.due_date < ST.today},
+  };
+  function visible() {
+    if (FILTER) return ST.findings.filter(f => !f.skipped && f.issue && FILTERS[FILTER].pred(f.issue, f));
+    return ST.findings.filter(f => f.stage === stage && !f.skipped);
+  }
+  function rate(v) { return v === null || v === undefined ? "해당 없음" : `${v}%`; }
+  function renderProgress() {
+    const p = ST.progress; if (!p) return;
+    const q = p.queues;
+    const chip = (k, n) => `<button type="button" class="qchip ${FILTER === k ? "on" : ""} ${k === "overdue" && n ? "late" : ""}" data-filter="${k}" ${n ? "" : "disabled"}>${esc(FILTERS[k].label)} <b>${n}</b></button>`;
+    $("prog").innerHTML = `
+      <div class="pm" title="검수한 직원 ÷ 대상 직원. 문서를 열 때마다 전체를 다시 검사합니다."><span>검수 진행</span><b>${rate(p.inspect_rate)}</b><i>${p.inspected}/${p.employees}명</i></div>
+      <div class="pm" title="재검수로 해결이 확인된 고유 오류 ÷ (발견된 고유 오류 − 예외 승인). 같은 오류는 한 번만 셉니다."><span>오류 해결률</span><b>${rate(p.resolve_rate)}</b><i>해결 ${p.resolved} / ${p.found - p.accepted}건${p.accepted ? ` · 예외 승인 ${p.accepted}건 별도` : ""}</i></div>
+      <div class="pm" title="남은 오류(처리 중·보류·앞 단계에 묶임)가 없는 직원 ÷ 대상 직원"><span>처리 완료 직원</span><b>${rate(p.done_rate)}</b><i>${p.done_employees}/${p.employees}명${p.doc_level_left ? ` · 직원 무관 ${p.doc_level_left}건` : ""}</i></div>
+      <div class="qchips">${["operator", "employee_todo", "employee_wait", "client_todo", "client_wait", "replied", "admin", "overdue"].map(k => chip(k, q[k])).join("")}
+        ${q.chained ? `<span class="qchip info" title="앞 칸을 고쳐 잠시 사라진 세액 사슬 오류입니다. 같은 행의 남은 오류를 고치면 다시 확인합니다.">앞 단계에 묶임 <b>${q.chained}</b></span>` : ""}
+        ${FILTER ? '<button type="button" class="qchip clear" data-filter="">필터 해제 ✕</button>' : ""}</div>`;
+  }
   function sheetOrder(k) { return ST.sheets.findIndex(s => s.key === k); }
 
   // ── 셀 색칠 인덱스 ─────────────────────────────────
@@ -137,6 +193,7 @@
     $("grids").appendChild(el);
     const cols = [{title: "행", field: "_row", frozen: true, width: 52, headerSort: false, hozAlign: "center", cssClass: "rowno"}]
       .concat(sh.columns.map(c => ({title: c.title + (c.required ? " *" : ""), field: c.key, editor: "input", headerSort: false,
+        editable: () => !(ST && ST.document.closed_at),
         hozAlign: c.numeric ? "right" : "left", formatter: fmt(sh.key, c), minWidth: 96})));
     const t = new Tabulator(el, {data: sh.rows.map(r => Object.assign({}, r)), index: "_row", columns: cols,
       layout: "fitDataFill", height: "100%", placeholder: "행이 없습니다. [＋ 행 추가]로 입력을 시작하세요."});
@@ -192,7 +249,11 @@
       status("저장 중…");
       const edits = Object.entries(changes).map(([c, v]) => ({sheet_key: sk, row: row, col_key: c, value: v}));
       const r = await api(API + "/edits", {edits: edits});
-      if (!r.ok) { status(r.error, "err"); return; }
+      if (!r.ok) {
+        status(r.error, "err");
+        if (r.conflict) { const s = await api(API + "/state"); if (s && s.findings) applyState(s); }
+        return;
+      }
       applyState(r.state, {keepData: true});
       status("저장됨", "ok");
     });
@@ -215,11 +276,24 @@
     $("verLabel").title = "적용 기준 버전: " + v.label;
     $("revLabel").textContent = ST.document.revision ? `수정본 ${ST.document.revision}판 · 원본 보존` : "원본 그대로";
     $("autoToggle").checked = ST.fix_mode === "auto";
-    $("notice").hidden = !ST.notice; $("noticeN").textContent = ST.notice;
+    $("notice").hidden = !ST.notice || !!ST.document.closed_at; $("noticeN").textContent = ST.notice;
+    const c = ST.document.closed_at;
+    $("closeBtn").textContent = c ? (ROLE === "admin" ? "마감 해제" : "마감됨") : "마감";
+    $("closeBtn").disabled = !!c && ROLE !== "admin";
+    $("closedBox").hidden = !c;
+    if (c) $("closedBox").innerHTML = `🔒 <b>마감된 문서</b> · ${esc(c.slice(0, 16))} ${esc(ST.document.closed_by || "")} — 값을 고칠 수 없고, 기준이 바뀌어도 결과를 덮어쓰지 않습니다.` +
+      (ROLE === "admin" ? " 고치려면 [마감 해제]를 누르세요." : " 고쳐야 하면 관리자에게 마감 해제를 요청하세요.");
+    const open = (ST.corrections || []).filter(x => ["open", "in_review", "admin_review"].includes(x.status));
+    $("corrBox").hidden = !open.length;
+    $("corrBox").innerHTML = open.map(x => {
+      const d = x.detail || {};
+      const acts = ROLE === "admin" ? ` <button class="btn small" data-corr-ok="${x.id}" data-st="${x.status}">정정 불필요(예외 승인)</button> <button class="btn small primary" data-corr-rerun="1">마감 해제 후 새 기준으로 재검수</button>` : "";
+      return `<div>⚠️ <b>정정 검토 대상</b> · ${esc(d.version || x.cell)} 반영으로 마감 결과가 달라집니다: 새 오류 ${d.added || 0} · 사라진 오류 ${d.removed || 0} · 제안 값 변경 ${d.changed || 0} · 영향 금액 ${(d.impact_delta || 0).toLocaleString()}원(참고용) · <span class="badge info">${esc(x.status_label)}</span>${acts}</div>`;
+    }).join("");
   }
   function counts() {
     const c = {1: 0, 2: 0};
-    for (const f of ST.findings) if (!f.skipped) c[f.stage] = (c[f.stage] || 0) + 1;
+    for (const f of ST.findings) if (!f.skipped && !f.accepted) c[f.stage] = (c[f.stage] || 0) + 1;
     return c;
   }
   function card(f) {
@@ -233,18 +307,82 @@
       ${issueLine(f)}
       <div class="fc-r">${esc(f.description)}</div>
       <div class="fc-v"><span class="cur">${esc(f.current_text || "(없음)")}</span> → ${sug ? `<span class="sug">${esc(f.suggested_text)}</span>` : '<span class="muted">확인 후 직접 입력</span>'}</div>
-      <div class="fc-b">
-        ${sug ? '<button type="button" class="btn primary small" data-fix>수정할까요?</button>' : '<button type="button" class="btn small" data-go>칸으로 이동</button>'}
-        <button type="button" class="btn small" data-skip>건너뛰기</button>
-        <button type="button" class="btn small" data-why>근거 보기</button>
-        ${f.can_request ? '<button type="button" class="btn small" data-req>✉ 확인 요청 보내기</button>' : ""}
-      </div>
+      ${actions(f, sug)}
+      <div class="fc-prev" hidden></div>
       <div class="fc-why" hidden>
         룰 <b>${esc(f.rule_id)}</b> · 룰 버전 ${esc(f.rule_version)} · 기준 ${esc(ST.version.label)}<br>
         근거: ${esc(f.source_ref || "출처 미입력")} ${url ? `<a href="${esc(url)}" target="_blank" rel="noopener">공식 출처 ↗</a>` : ""}
         ${f.auto_reasons && f.auto_reasons.length ? `<br><span class="muted">자동 수정 제외 사유: ${esc(f.auto_reasons.join(", "))}</span>` : ""}
         <div class="fc-tl" hidden></div>
       </div></div>`;
+  }
+  // 처리 주체·상태에 따라 다른 버튼(유형 A 담당자 수정 · B 임직원 보완 · C 고객사 확인 · D 관리자 판단)
+  function B(act, label, cls) { return `<button type="button" class="btn small ${cls || ""}" data-act="${act}">${label}</button>`; }
+  function actions(f, sug) {
+    const i = f.issue || {}, r = f.request, admin = ROLE === "admin";
+    const why = B("why", "근거 보기"), skip = B("skip", "건너뛰기");
+    const fix = sug ? B("fix", "수정할까요?", "primary") : B("go", "칸으로 이동");
+    const fix2 = sug ? B("fix", "확인 후 수정") : "";
+    const prev = sug ? B("preview", "수정하면?") : "";
+    const same = f.auto_ok ? ST.findings.filter(x => x.rule_id === f.rule_id && x.auto_ok && !x.skipped && !x.request && x.issue && OPEN(x.issue.status)).length : 0;
+    const bulk = same > 1 ? B("bulk", `같은 오류 ${same}건 모두 수정`) : "";
+    const toAdmin = B("admin", "관리자 검토 요청");
+    if (i.status === "accepted")
+      return `<div class="fc-note ok">예외 승인됨 · 관리자 판단으로 오류로 보지 않습니다</div><div class="fc-b">${admin ? B("unaccept", "예외 승인 취소") : ""}${why}</div>`;
+    if (i.status === "admin_review")
+      return `<div class="fc-note">⚖ 관리자 검토 중입니다${admin ? "" : " · 결정이 나면 여기에 표시됩니다"}</div>
+        <div class="fc-b">${admin ? B("accept", "예외 승인", "primary") + B("reject", "반려(담당자 처리)") : ""}${why}</div>`;
+    if (r) {
+      const late = r.due_date && r.due_date < new Date().toISOString().slice(0, 10) && r.status === "sent";
+      return `<div class="fc-note ${late ? "late" : ""}">✉ <b>${esc(r.no)}</b> · ${esc(r.target_label)} · ${esc(r.status_label)}${r.due_date ? " · 기한 " + esc(r.due_date) : ""}${late ? " · 기한 지남" : ""}
+        <span class="muted">(${esc(r.channel_label)})</span>${r.status === "replied" ? "<br>회신을 반영해 값을 고치면 재검수로 해결이 확인됩니다." : ""}</div>
+        <div class="fc-b">${r.status === "sent" ? B("reply", "회신 등록", "primary") : fix2}${B("cancelreq", "요청 취소")}${why}</div>`;
+    }
+    const hold = i.status === "in_review" ? B("unhold", "보류 풀기") : B("hold", "수정 보류");
+    if (i.owner === "employee")
+      return `<div class="fc-ev"><b>필요 자료</b> ${(f.evidence || []).map(esc).join(" · ")}</div>
+        <div class="fc-b">${B("req", "✉ 보완 요청문 만들기", "primary")}${fix2}${skip}${why}${toAdmin}</div>`;
+    if (i.owner === "client")
+      return `<div class="fc-b">${B("req", "✉ 고객사 확인 요청", "primary")}${fix2}${skip}${why}${toAdmin}</div>`;
+    if (i.owner === "admin")
+      return `<div class="fc-b">${B("admin", "관리자 검토 요청", "primary")}${fix2}${skip}${why}</div>`;
+    return `${i.owner === "system" ? '<div class="fc-note">시스템 담당자 확인 대상: 계산 로직·기준값을 먼저 확인하세요</div>' : ""}
+      <div class="fc-b">${fix}${prev}${bulk}${hold}${skip}${why}${toAdmin}</div>`;
+  }
+  async function showPreview(el, f) {
+    const box = el.querySelector(".fc-prev");
+    box.hidden = false; box.innerHTML = '<span class="muted">계산 중…</span>';
+    const r = await api(API + "/preview-fix", {key: f.key});
+    if (!r.ok) { box.innerHTML = `<span class="err">${esc(r.error)}</span>`; return; }
+    const p = r.preview;
+    const li = (x, sign) => `<div class="mini"><span>${sign} ${esc(x.title)} · ${esc(x.location)}${x.suggested_text ? ` <span class="muted">(${esc(x.current_text || "")} → ${esc(x.suggested_text)})</span>` : ""}</span></div>`;
+    box.innerHTML = `<b>수정하면</b> ${esc(p.from || "(없음)")} → <b>${esc(p.to)}</b>${p.impact ? ` · 영향 금액 ${Number(p.impact).toLocaleString()}원` : ""}
+      ${p.resolves.length ? `<div class="small" style="margin-top:4px">사라지는 오류 ${p.resolves.length}건</div>` + p.resolves.map(x => li(x, "✅")).join("") : ""}
+      ${p.creates.length ? `<div class="small" style="margin-top:4px">이어서 확인할 오류 ${p.creates.length}건(연쇄 재계산)</div>` + p.creates.map(x => li(x, "➕")).join("") : ""}
+      <div class="muted small" style="margin-top:4px">저장하지 않은 미리보기입니다.</div>`;
+  }
+  function askNote(title, desc, required) {
+    return new Promise(res => {
+      $("noteTitle").textContent = title; $("noteDesc").textContent = desc; $("noteText").value = "";
+      const dlg = $("noteDlg");
+      const done = v => { dlg.close(); $("noteOk").onclick = null; $("noteClose").onclick = null; res(v); };
+      $("noteOk").onclick = () => { const v = $("noteText").value.trim(); if (required && !v) { $("noteText").focus(); return; } done(v); };
+      $("noteClose").onclick = () => done(null);
+      dlg.showModal();
+    });
+  }
+  let REQ = null;
+  async function openRequest(f) {
+    const d = await api(`${API}/issues/${f.issue.id}/request-draft`);
+    if (!d.ok) { status(d.error, "err"); return; }
+    REQ = d;
+    $("reqTitle").textContent = d.target === "employee" ? "임직원 보완 요청" : "고객사 확인 요청";
+    $("reqMeta").innerHTML = `받는 사람: <b>${esc(d.recipient_label)}</b> · 함께 묶인 항목 ${d.issues.length}건`;
+    $("reqItems").innerHTML = d.issues.map(x => `<li>${esc(x.title)} · ${esc(x.location)}</li>`).join("");
+    $("reqText").value = d.body; $("reqDue").value = d.due_date;
+    $("reqChannel").innerHTML = Object.entries(d.channels).map(([k, l]) => `<option value="${k}">${esc(l)}</option>`).join("");
+    $("reqChannel").value = "manual";
+    $("reqDlg").showModal();
   }
   // 오류 추적: 판정 수준 · 처리 주체(바꿀 수 있음) · 상태 · 재발
   function issueLine(f) {
@@ -258,7 +396,8 @@
       ${i.reopen_count ? `<span class="badge err" title="해결됐다가 다시 나타난 횟수">재발 ${i.reopen_count}회</span>` : ""}
     </div>`;
   }
-  const KIND = {detected: "발견", resolved: "재검수로 해결 확인", reopened: "재발(다시 열림)", status: "상태 변경", owner: "처리 주체 변경"};
+  const KIND = {detected: "발견", resolved: "재검수로 해결 확인", reopened: "재발(다시 열림)", status: "상태 변경", owner: "처리 주체 변경",
+    request: "요청 전달 기록", reply: "회신 접수", request_cancel: "요청 취소", admin_request: "관리자 검토 요청", accepted: "예외 승인", admin_rejected: "관리자 반려"};
   async function loadTimeline(el, f) {
     const box = el.querySelector(".fc-tl");
     if (!box || !f.issue) return;
@@ -269,7 +408,8 @@
       const d = ev.detail ? JSON.parse(ev.detail) : {};
       const what = ev.kind === "owner" ? `${(ST.owners || {})[d.before] || d.before} → ${(ST.owners || {})[d.after] || d.after}`
         : ev.to_status ? `${ev.from_status ? (L[ev.from_status] || ev.from_status) + " → " : ""}${L[ev.to_status] || ev.to_status}` : "";
-      return `<div class="mini"><span>${esc(ev.ts.slice(5, 16))} · ${esc(KIND[ev.kind] || ev.kind)} ${esc(what)}</span><span class="muted">${esc(ev.actor || "")}</span></div>`;
+      const extra = d.request_no ? ` (${d.request_no})` : d.note ? ` — ${d.note}` : "";
+      return `<div class="mini"><span>${esc(ev.ts.slice(5, 16))} · ${esc(KIND[ev.kind] || ev.kind)} ${esc(what)}${esc(extra)}</span><span class="muted">${esc(ev.actor || "")}</span></div>`;
     }).join("");
     box.hidden = false;
   }
@@ -278,13 +418,14 @@
     for (const k in tables) tables[k].getRows().forEach(r => r.reformat());
     const c = counts();
     $("cnt1").textContent = c[1]; $("cnt2").textContent = c[2];
-    document.querySelectorAll(".stg").forEach(b => b.classList.toggle("on", +b.dataset.stage === stage));
+    document.querySelectorAll(".stg").forEach(b => b.classList.toggle("on", !FILTER && +b.dataset.stage === stage));
+    renderProgress();
     renderTabs();
     const list = visible().sort((a, b) => sheetOrder(a.sheet_key) - sheetOrder(b.sheet_key) || a.row - b.row ||
       (a.severity === b.severity ? 0 : a.severity === "error" ? -1 : 1));
-    $("panelTitle").textContent = (stage === 1 ? "① " : "② ") + LABELS[String(stage)];
+    $("panelTitle").textContent = FILTER ? `필터 · ${FILTERS[FILTER].label}` : (stage === 1 ? "① " : "② ") + LABELS[String(stage)];
     $("panelSub").textContent = list.length ? `남은 항목 ${list.length}건` : "";
-    $("cards").innerHTML = list.length ? list.map(card).join("") :
+    $("cards").innerHTML = list.length ? list.map(card).join("") : FILTER ? '<div class="empty ok-empty">이 조건의 항목이 없습니다.</div>' :
       `<div class="empty ok-empty">✅ 이 단계에서 고칠 항목이 없습니다.${c[stage === 1 ? 2 : 1] ? `<br><a href="#" data-stage-go="${stage === 1 ? 2 : 1}">다른 단계 ${c[stage === 1 ? 2 : 1]}건 보기 →</a>` : ""}</div>`;
     const skipped = ST.findings.filter(f => f.skipped);
     $("skipBox").hidden = !skipped.length; $("skipN").textContent = skipped.length;
@@ -340,11 +481,29 @@
     if (sg) { e.preventDefault(); stage = +sg.dataset.stageGo; renderFindings(); return; }
     const el = e.target.closest(".fcard"); if (!el) return;
     const f = find(el.dataset.key); if (!f) return;
-    if (e.target.closest("[data-fix]")) return mutate("/fix", {key: f.key}, "수정했습니다 · 변경 이력에 기록됨");
-    if (e.target.closest("[data-skip]")) return mutate("/skip", {key: f.key}, "건너뛰었습니다");
     if (e.target.closest("[data-owner]")) return;
-    if (e.target.closest("[data-why]")) { const w = el.querySelector(".fc-why"); w.hidden = !w.hidden; if (!w.hidden) loadTimeline(el, f); return; }
-    if (e.target.closest("[data-req]")) { $("reqText").value = f.request_draft || ""; $("reqDlg").showModal(); return; }
+    const b = e.target.closest("[data-act]");
+    const act = b && b.dataset.act, iid = f.issue && f.issue.id, r = f.request;
+    const st = (to, note, msg) => mutate(`/issues/${iid}/status`, {status: to, note: note}, msg);
+    if (act === "fix") return mutate("/fix", {key: f.key}, "수정했습니다 · 재검수 결과가 반영됩니다");
+    if (act === "skip") return mutate("/skip", {key: f.key}, "건너뛰었습니다");
+    if (act === "why") { const w = el.querySelector(".fc-why"); w.hidden = !w.hidden; if (!w.hidden) loadTimeline(el, f); return; }
+    if (act === "preview") return showPreview(el, f);
+    if (act === "bulk") { if (confirm(`'${f.title}' 중 안전 조건을 만족하는 오류를 모두 제안 값으로 고칠까요? 되돌리기로 하나씩 취소할 수 있습니다.`)) mutate("/bulk-fix", {rule_id: f.rule_id}, r => `${(r.changes || []).length}건 일괄 수정했습니다`); return; }
+    if (act === "hold") return st("in_review", null, "수정 보류: 검토 중으로 표시했습니다");
+    if (act === "unhold") return st("open", null, "보류를 풀었습니다");
+    if (act === "req") return openRequest(f);
+    if (act === "admin") return askNote("관리자 검토 요청", "자동으로 판단하기 어려운 이유나 확인할 쟁점을 적어 주세요.", true)
+      .then(n => n && st("admin_review", n, "관리자 검토를 요청했습니다"));
+    if (act === "accept") return askNote("예외 승인", "오류가 아니라고 판단한 근거를 적어 주세요. 해결률과 따로 집계됩니다.", true)
+      .then(n => n && st("accepted", n, "예외 승인했습니다"));
+    if (act === "reject") return askNote("반려", "담당자가 어떻게 처리하면 되는지 적어 주세요.", true)
+      .then(n => n && st("open", n, "반려했습니다 · 담당자 처리로 돌아갑니다"));
+    if (act === "unaccept") return askNote("예외 승인 취소", "취소 사유를 적어 주세요.", true)
+      .then(n => n && st("open", n, "예외 승인을 취소했습니다"));
+    if (act === "reply" && r) return askNote(`회신 등록 · ${r.no}`, "받은 회신의 요지를 적어 주세요(개인정보 원문은 적지 마세요). 회신 등록만으로는 해결되지 않고, 값을 고친 뒤 재검수로 확인합니다.", true)
+      .then(n => n && mutate(`/requests/${r.id}/reply`, {text: n}, "회신을 등록했습니다"));
+    if (act === "cancelreq" && r) { if (confirm(`${r.no} 요청을 취소할까요? 묶인 항목은 미처리로 돌아갑니다.`)) mutate(`/requests/${r.id}/cancel`, {}, "요청을 취소했습니다"); return; }
     if (e.target.closest("a, button")) e.preventDefault();
     selectCard(f.key, false); goTo(f);
   });
@@ -355,13 +514,50 @@
   });
   $("skipList").addEventListener("click", e => { const b = e.target.closest("[data-unskip]"); if (b) mutate("/skip", {key: b.dataset.unskip, undo: true}, "다시 표시합니다"); });
   $("autoList").addEventListener("click", e => { const b = e.target.closest("[data-revert]"); if (b) mutate("/revert", {change_id: +b.dataset.revert}, "되돌렸습니다"); });
-  document.querySelectorAll(".stg").forEach(b => b.addEventListener("click", () => { stage = +b.dataset.stage; renderFindings(); }));
+  document.querySelectorAll(".stg").forEach(b => b.addEventListener("click", () => { stage = +b.dataset.stage; FILTER = null; renderFindings(); }));
+  $("prog").addEventListener("click", e => {
+    const b = e.target.closest("[data-filter]"); if (!b || b.disabled) return;
+    FILTER = b.dataset.filter && b.dataset.filter !== FILTER ? b.dataset.filter : null;
+    renderFindings();
+  });
   $("autoToggle").addEventListener("change", e => mutate("/fix-mode", {mode: e.target.checked ? "auto" : "confirm"},
     r => e.target.checked ? `자동 수정 켬 · ${(r.auto_changes || []).length}건 자동 수정` : "자동 수정 끔(확인 후 수정)"));
   $("recheckBtn").addEventListener("click", () => mutate("/recheck", {}, "최신 기준으로 다시 검사했습니다"));
+  async function reopen(rerun) {
+    const why = await askNote(rerun ? "마감 해제 후 새 기준으로 재검수" : "마감 해제", "마감을 푸는 사유를 적어 주세요(감사 로그에 남습니다).", true);
+    if (why) mutate("/reopen", {reason: why, rerun: !!rerun}, rerun ? "마감을 풀고 새 기준으로 다시 검사했습니다" : "마감을 해제했습니다");
+  }
+  $("closeBtn").addEventListener("click", async () => {
+    if (ST.document.closed_at) { if (ROLE === "admin") reopen(false); return; }
+    const left = ST.progress ? ST.progress.unfinished : 0;
+    let reason = "";
+    if (left) {
+      reason = await askNote("끝나지 않은 오류가 있습니다", `아직 끝나지 않은 오류가 ${left}건 있습니다. 그래도 마감하려면 사유를 적어 주세요.`, true);
+      if (!reason) return;
+    } else if (!confirm("이 문서를 마감할까요? 마감 후에는 값을 고칠 수 없습니다.")) return;
+    mutate("/close", {reason: reason}, "마감했습니다");
+  });
+  $("corrBox").addEventListener("click", async e => {
+    if (e.target.closest("[data-corr-rerun]")) return reopen(true);
+    const b = e.target.closest("[data-corr-ok]"); if (!b) return;
+    const why = await askNote("정정 불필요로 확인", "새 기준을 적용해도 이미 마감한 결과를 고칠 필요가 없는 이유를 적어 주세요.", true);
+    if (!why) return;
+    const id = b.dataset.corrOk;
+    if (b.dataset.st !== "admin_review") {
+      const r = await api(`${API}/issues/${id}/status`, {status: "admin_review", note: why});
+      if (!r.ok) { status(r.error, "err"); return; }
+    }
+    mutate(`/issues/${id}/status`, {status: "accepted", note: why}, "정정 불필요로 확인했습니다");
+  });
   $("upBtn").addEventListener("click", () => $("upFile").click());
   $("upFile").addEventListener("change", () => { if ($("upFile").files.length) { status("올리는 중…"); $("upForm").submit(); } });
   $("reqClose").addEventListener("click", () => $("reqDlg").close());
+  $("reqSend").addEventListener("click", () => {
+    if (!REQ) return;
+    const body = {issue_ids: REQ.issues.map(x => x.id), body: $("reqText").value, due_date: $("reqDue").value, channel: $("reqChannel").value};
+    $("reqDlg").close();
+    mutate("/requests", body, r => `요청 ${r.request_no} 전달을 기록했습니다 · 회신 대기`);
+  });
   $("reqCopy").addEventListener("click", async () => {
     const t = $("reqText");
     try { await navigator.clipboard.writeText(t.value); } catch (e) { t.select(); document.execCommand("copy"); }
@@ -378,6 +574,9 @@
     buildIndex();
     showSheet(firstErr ? firstErr.sheet_key : ST.sheets[0].key);
     applyState(s, {keepData: true});
+    const want = +(new URLSearchParams(location.search).get("issue") || 0);
+    const tgt = want && ST.findings.find(f => f.issue && f.issue.id === want);
+    if (tgt) { stage = tgt.stage; renderFindings(); selectCard(tgt.key, true); goTo(tgt); }
   });
   window.__work = {get state() { return ST; }, get stage() { return stage; }, tables: tables};
 })();

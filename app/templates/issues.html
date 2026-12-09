@@ -1,0 +1,58 @@
+{% extends "base.html" %}{% import "_m.html" as m with context %}
+{% block title %}미해결·요청{% endblock %}
+{% block content %}
+<div class="row"><h1>미해결·요청</h1><span class="spacer"></span>
+  <span class="small muted">업무 기준일 {{ today }}</span></div>
+<p class="muted small" style="margin-top:-10px">모든 문서에서 아직 끝나지 않은 오류와 확인·보완 요청을 처리 주체별로 모았습니다. 작업 화면을 한 번 이상 연 문서만 집계합니다. 해결은 재검수에서 오류가 사라졌을 때만 확인됩니다.</p>
+
+<div class="iss-tabs">
+  {% for k, (label, _c) in tabs.items() %}
+  <a href="{{ url_for('work.open_issues', tab=k) }}" class="qchip {{ 'on' if tab == k }} {{ 'late' if k == 'overdue' and counts[k] }}">{{ label }} <b>{{ counts[k] }}</b></a>
+  {% endfor %}
+  <a href="{{ url_for('work.open_issues', tab='requests') }}" class="qchip {{ 'on' if tab == 'requests' }}">요청 목록 <b>{{ counts['requests'] }}</b></a>
+</div>
+
+{% if tab == 'requests' %}
+<table>
+  <thead><tr><th>요청 번호</th><th>문서</th><th>고객사 · 귀속</th><th>대상</th><th>항목</th><th>전달</th><th>기한</th><th>상태</th></tr></thead>
+  <tbody>
+  {% for r in reqs %}
+  <tr>
+    <td class="mono"><b>{{ r.request_no }}</b></td>
+    <td><a href="{{ url_for('work.doc', doc_id=r.document_id) }}">{{ r.original_name }}</a></td>
+    <td>{{ r.client_name or r.client_code }} · {{ r.tax_year }}</td>
+    <td>{{ req_target[r.target] }}<div class="small muted">{{ r.recipient_label }}</div></td>
+    <td>{{ r.n }}건</td>
+    <td class="small">{{ req_channel[r.channel] }}<div class="muted">{{ (r.created_at or '')[:16] }} · {{ r.created_by }}</div></td>
+    <td>{% if r.due_date %}<span class="{{ 'err' if r.status == 'sent' and r.due_date < today }}">{{ r.due_date }}</span>{% else %}-{% endif %}</td>
+    <td><span class="badge {{ 'warn' if r.status == 'sent' else 'info' if r.status == 'replied' else 'ok' if r.status == 'closed' else '' }}">{{ req_status[r.status] }}</span>
+      {% if r.reply_text %}<div class="small muted" title="{{ r.reply_text }}">회신: {{ r.reply_text[:40] }}{{ '…' if r.reply_text|length > 40 }}</div>{% endif %}</td>
+  </tr>
+  {% else %}
+  <tr><td colspan="8" class="muted">요청이 없습니다.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<table>
+  <thead><tr><th>오류</th><th>위치</th><th>문서</th><th>고객사 · 귀속</th><th>판정</th><th>처리 주체</th><th>상태</th><th>요청 · 기한</th><th></th></tr></thead>
+  <tbody>
+  {% for i in items %}
+  <tr>
+    <td><b>{{ '정정 검토 대상(마감 문서)' if i.rule_id == 'CORRECTION' else (i.rule_name or i.rule_id) }}</b><div class="small muted">{{ i.rule_id }}{% if i.reopen_count %} · <span class="err">재발 {{ i.reopen_count }}회</span>{% endif %}</div></td>
+    <td class="small">{{ i.cell }}{% if i.emp_masked %}<div class="muted">사번 {{ i.emp_masked }}</div>{% endif %}</td>
+    <td class="small">{{ i.original_name }}<div class="muted mono">{{ i.esrm_request_no }}</div></td>
+    <td>{{ i.client_name or i.client_code }} · {{ i.tax_year }}</td>
+    <td><span class="badge {{ 'err' if i.verdict == 'confirmed' else 'warn' }}">{{ verdict_labels.get(i.verdict, i.verdict) }}</span></td>
+    <td>{{ owner_labels.get(i.owner, i.owner) }}</td>
+    <td><span class="badge info">{{ status_labels.get(i.status, i.status) }}</span></td>
+    <td class="small">{% if i.request_no %}<span class="mono">{{ i.request_no }}</span>{% endif %}{% if i.due_date %}<div class="{{ 'err' if i.status == 'waiting' and i.due_date < today else 'muted' }}">기한 {{ i.due_date }}</div>{% endif %}</td>
+    <td><a class="btn small" href="{{ url_for('work.doc', doc_id=i.document_id, issue=i.id) }}">작업 화면에서 열기</a></td>
+  </tr>
+  {% else %}
+  <tr><td colspan="9" class="muted">이 조건의 항목이 없습니다.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+{% endblock %}

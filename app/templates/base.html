@@ -15,14 +15,16 @@
   <nav>
     <a href="{{ url_for('work.start') }}" class="{{ 'active' if ep in ('work.start', 'work.doc') }}">작업</a>
     <a href="{{ url_for('work.my_documents') }}" class="{{ 'active' if ep == 'work.my_documents' }}">내 문서</a>
+    <a href="{{ url_for('work.open_issues') }}" class="{{ 'active' if ep == 'work.open_issues' }}">미해결·요청</a>
     <a href="{{ url_for('work.news') }}" class="{{ 'active' if ep == 'work.news' or ep.startswith('amendments') }}">기준 변경 소식</a>
     {% if current_user.role == 'admin' %}
-    {% set admin_eps = ('proposals', 'rules', 'main.settings', 'main.audit', 'replay') %}
+    {% set admin_eps = ('proposals', 'rules', 'main.settings', 'main.audit', 'main.user', 'replay') %}
     <div class="menu {{ 'active' if ep.startswith(admin_eps) }}" tabindex="0">
       <span class="menu-label">관리 ▾</span>
       <div class="menu-pop">
         <a href="{{ url_for('proposals.index') }}">변경안 승인</a>
         <a href="{{ url_for('rules.index') }}">기준 DB</a>
+        <a href="{{ url_for('main.users') }}">사용자·고객사 배정</a>
         <a href="{{ url_for('main.settings') }}">설정</a>
         <a href="{{ url_for('main.audit_logs') }}">감사 로그</a>
         {% if app_settings.presentation_mode %}<a href="{{ url_for('replay.page') }}">리플레이(발표 모드)</a>{% endif %}
@@ -63,6 +65,28 @@
   {% else %}<p class="small muted">이어서 할 일이 없습니다.</p>{% endfor %}
   <p class="small muted" style="margin-top:14px">긴급 건은 누르면 확인 처리되어 목록에서 빠집니다. 전체 알림은 🔔 알림 센터에서 볼 수 있습니다.</p>
 </aside>
+{% endif %}
+{% if current_user and law_toasts['items'] %}
+<div class="law-toast" id="lawToast" role="status" aria-live="polite">
+  <div class="lt-head"><b>세법 변경 사항이 있어요</b><span class="spacer"></span>
+    <button type="button" class="lt-x" title="닫기(알림은 알림 센터에 남습니다)" onclick="lawToastClose()">✕</button></div>
+  {% for n in law_toasts['items'] %}
+  <form method="post" action="{{ url_for('main.notifications_read') }}" class="lt-item">
+    <input type="hidden" name="_csrf" value="{{ csrf_token() }}"><input type="hidden" name="id" value="{{ n.id }}"><input type="hidden" name="next" value="{{ n.link }}">
+    <button class="linkish"><span class="lt-stage">{{ STAGE_LABEL.get(n.to_stage, n.to_stage) }}</span> {{ n.title.split('] ',1)[-1] }}</button>
+    <div class="small muted">{{ n.created_at[:16] }}{% if app_settings.sample_mode %} · 가상 샘플{% endif %}</div>
+  </form>
+  {% endfor %}
+  {% if law_toasts['more'] %}<a class="small" href="{{ url_for('main.notifications', kind='stage_change', unread=1) }}">외 {{ law_toasts['more'] }}건 더 보기</a>{% endif %}
+  <div class="lt-foot small muted">누르면 기준 변경 소식의 상세 화면으로 갑니다. 닫아도 🔔 알림 센터에 남습니다.</div>
+</div>
+<script>
+function lawToastClose(){
+  const el=document.getElementById('lawToast'); el.remove();
+  const fd=new FormData(); fd.append('_csrf','{{ csrf_token() }}'); fd.append('upto','{{ law_toasts["max_id"] }}');
+  fetch('{{ url_for("main.notifications_dismiss_toasts") }}',{method:'POST',body:fd});
+}
+</script>
 {% endif %}
 <footer class="disclaimer">{{ DISCLAIMER }}</footer>
 {% block scripts %}{% endblock %}

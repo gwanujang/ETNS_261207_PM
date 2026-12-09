@@ -21,7 +21,7 @@
   <div class="panel">
     <h2 style="margin-top:0">개정 추적</h2>
     <div class="kv">
-      <div>수집 시각(매일)</div><div><input type="text" name="collect_time" value="{{ s.collect_time }}" size="6"> <span class="muted small">HH:MM</span></div>
+      <div>자동 확인</div><div class="small muted">매일 06:00(KST) 서버가 자동으로 확인합니다(운영: Vercel Cron, 로컬: run.py).</div>
       <div>추적 법령</div><div><textarea name="tracked_laws" rows="5">{{ s.tracked_laws|join('\n') }}</textarea></div>
       <div>알림 받을 단계</div><div>{% for st in stages %}<label><input type="checkbox" name="notify_stages" value="{{ st }}" {{ 'checked' if st in s.notify_stages }}> {{ STAGE_LABEL[st] }}</label> {% endfor %}</div>
       <div>발표 모드</div><div><label><input type="checkbox" name="presentation_mode" value="1" {{ 'checked' if s.presentation_mode }}> 켜면 관리 메뉴에 리플레이(과거 시점 재생)가 나타납니다</label></div>

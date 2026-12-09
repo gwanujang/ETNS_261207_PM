@@ -3,24 +3,39 @@
 {% block content %}
 <div class="row"><h1>기준 변경 소식</h1><span class="spacer"></span>
   {% if current_user.role == 'admin' %}
-  <form class="inline" method="post" action="{{ url_for('amendments.collect') }}">{{ m.csrf() }}<button class="btn primary">지금 수집</button></form>
+  <form class="inline" method="post" action="{{ url_for('amendments.collect') }}">{{ m.csrf() }}<button class="btn primary" title="자동 확인을 기다리지 않고 지금 확인합니다">지금 확인</button></form>
   {% if app_settings.sample_mode %}
-  <form class="inline" method="post" action="{{ url_for('amendments.advance_clock') }}">{{ m.csrf() }}<input type="hidden" name="days" value="7"><button class="btn" title="샘플 시계를 7일 앞당기고 수집(시연용)">샘플 시계 +7일</button></form>
+  <form class="inline" method="post" action="{{ url_for('amendments.advance_clock') }}">{{ m.csrf() }}<input type="hidden" name="days" value="1"><button class="btn" title="샘플 시계를 하루 앞당겨 다음 날 새벽 자동 확인을 그대로 실행합니다(시연용)">다음 날 새벽 확인 재현</button></form>
   {% endif %}
   {% endif %}
 </div>
-<p class="muted small" style="margin-top:-10px">법령 개정이 어디까지 왔는지와 내 문서에 영향이 있는지만 보여 줍니다. 기준 반영은 관리자가 승인한 뒤 자동으로 이루어지고, 영향받는 문서에는 작업 화면 위에 알림이 뜹니다.
-  수집: {% for s in sources %}{{ s.name }} {% if s.last_error %}<span class="badge err" title="{{ s.last_error }}">오류</span>{% elif s.last_success_at %}{{ s.last_success_at[5:16] }}{% else %}-{% endif %}{% if not loop.last %} · {% endif %}{% endfor %}</p>
+<p class="muted small" style="margin-top:-10px">법령 개정이 어디까지 왔는지와 내 문서에 영향이 있는지만 보여 줍니다. 기준 반영은 관리자가 승인한 뒤 자동으로 이루어지고, 영향받는 문서에는 작업 화면 위에 알림이 뜹니다.</p>
+<div class="mon-bar">
+  <div><span class="muted small">자동 확인</span><b>매일 06:00</b></div>
+  <div><span class="muted small">마지막 확인</span><b>{{ mon.last_check[:16] if mon.last_check else '-' }}</b>
+    {% if mon.last_by %}<span class="small muted">{{ '자동' if 'system' in mon.last_by else mon.last_by }}</span>{% endif %}</div>
+  <div><span class="muted small">다음 확인 예정</span><b>{{ mon.next_check }}</b></div>
+  <div><span class="muted small">마지막 자동 확인 결과</span>
+    {% if not mon.last_auto %}<b class="muted">아직 없음</b>
+    {% elif mon.last_auto_status == 'failed' %}<b class="badge err" title="{{ mon.last_auto_result.errors }}">실패(3회 재시도 후)</b>
+    {% else %}<b>새 소식 {{ mon.last_auto_result.transitions or 0 }}건</b>{% endif %}</div>
+  <div><span class="muted small">출처</span>
+    {% for s in sources if s.enabled %}{% if (s.code == 'sample') == mon.sample_mode %}<span class="badge {{ 'err' if s.last_error else '' }}" title="{{ s.last_error or '' }}">{{ s.name }}{% if s.last_error %} · 오류{% endif %}</span> {% endif %}{% endfor %}
+    {% if mon.sample_mode %}<span class="badge sample" title="실제 법제처·국회 API는 연결하지 않았습니다. 가상 이벤트만 수집합니다.">모의 데이터</span>{% endif %}</div>
+  {% if new_count %}<div><span class="muted small">안 읽은 새 소식</span><b class="badge warn">{{ new_count }}건</b></div>{% endif %}
+</div>
 
 <table>
-  <thead><tr><th>개정 항목</th><th>지금 단계</th><th>적용 귀속연도</th><th>영향 기준</th><th>내 문서 영향</th><th>최근 변경</th></tr></thead>
+  <thead><tr><th>개정 항목</th><th>법령 상태</th><th>시스템 반영</th><th>적용 귀속연도</th><th>영향 기준</th><th>내 문서 영향</th><th>최근 변경</th></tr></thead>
   <tbody>
   {% for it in items %}
   <tr {% if it.stage == 'closed' %}style="opacity:.6"{% endif %}>
-    <td>{% if current_user.role == 'admin' %}<a href="{{ url_for('amendments.detail', item_id=it.id) }}"><b>{{ it.title or it.item_key }}</b></a>{% else %}<b>{{ it.title or it.item_key }}</b>{% endif %}
-      <div class="small muted">{{ it.law_name or '' }}{% if it.is_sample %} · <span class="badge sample">가상</span>{% endif %}</div></td>
+    <td>{% if it.unread_nid %}<span class="badge new">새 소식</span> {% endif %}<a href="{{ url_for('amendments.detail', item_id=it.id) }}"><b>{{ it.title or it.item_key }}</b></a>
+      <div class="small muted">{{ it.law_name or '' }}{% if it.is_sample %} · <span class="badge sample" title="가상 샘플 이벤트입니다. 실시간 법령 정보가 아닙니다.">샘플 이벤트 · 실시간 아님</span>{% endif %}</div></td>
     <td>{{ m.stage(it.stage) }}{% if it.stage == 'closed' and it.closed_reason %}<div class="small muted">{{ it.closed_reason }}</div>{% endif %}
-      {% if it.proposal %}<div class="small">{% if it.proposal.status == 'applied' %}<span class="badge ok">기준 반영됨</span>{% elif it.proposal.status == 'blocked' %}<span class="badge err">반영 보류</span>{% else %}<span class="badge info">반영 검토 중</span>{% endif %}</div>{% endif %}</td>
+      </td>
+    <td><span class="badge {{ {'applied':'ok','held':'err','review':'warn','testing':'info','drafting':'warn'}.get(it.sys.key, '') }}">{{ it.sys.label }}</span>
+      {% if it.sys.reason and it.sys.key == 'held' %}<div class="small muted">{{ it.sys.reason }}</div>{% endif %}</td>
     <td>{% if it.tax_year %}{{ it.tax_year }} 귀속{% elif it.tax_year_suggested %}<span class="muted">{{ it.tax_year_suggested }} 귀속(추정)</span>{% else %}<span class="muted">미정</span>{% endif %}</td>
     <td>{% for l in it.links %}<span class="badge">{{ l }}</span> {% else %}<span class="muted small">-</span>{% endfor %}</td>
     <td>{% if it.history_only %}<span class="muted small">이력용(검수 영향 없음)</span>
@@ -29,7 +44,7 @@
     <td class="small">{{ it.since or (it.updated_at or '')[:10] }}</td>
   </tr>
   {% else %}
-  <tr><td colspan="6" class="empty">아직 수집된 개정 소식이 없습니다.</td></tr>
+  <tr><td colspan="7" class="empty">아직 수집된 개정 소식이 없습니다.</td></tr>
   {% endfor %}
   </tbody>
 </table>

@@ -19,6 +19,9 @@ EVENT_TYPES = {
     "AUTO_FIXED": "자동 수정",
     "RULE_APPLIED": "기준 반영",
     "IMPACT_REINSPECTED": "영향 문서 재검수",
+    "REQUEST_SENT": "확인·보완 요청 전달",
+    "REQUEST_REPLIED": "회신 접수",
+    "ISSUE_DECIDED": "관리자 판단",
 }
 SYSTEM_REQUEST_NO = "SYS-RULE"
 MAX_ATTEMPTS = 5

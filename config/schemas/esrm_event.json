@@ -12,11 +12,13 @@
     "rule_versions": {"type": "object", "additionalProperties": {"type": "integer"},
                       "propertyNames": {"pattern": "^YE-[0-9]{2}$"}},
     "counts": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 0},
-               "propertyNames": {"enum": ["employees", "findings", "fixed", "auto_fixed", "pending", "added", "removed", "changed", "documents", "changed_documents", "params_changed"]}},
+               "propertyNames": {"enum": ["employees", "findings", "fixed", "auto_fixed", "pending", "added", "removed", "changed", "documents", "changed_documents", "params_changed", "issues", "requests"]}},
     "error_types": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 0},
                     "propertyNames": {"pattern": "^YE-[0-9]{2}$"}},
     "approver": {"type": "string", "maxLength": 40},
-    "method": {"enum": ["confirm", "bulk", "auto", "manual_edited", "revert", "proposal", "auto_apply", "rollback"]},
+    "method": {"enum": ["confirm", "bulk", "auto", "manual_edited", "revert", "proposal", "auto_apply", "rollback", "request", "reply", "cancel", "accept", "reject"]},
+    "request_ref": {"type": "string", "pattern": "^RQ-[0-9]{4}-[0-9]{6}$"},
+    "target": {"enum": ["employee", "client", "admin"]},
     "changed": {"type": "boolean"},
     "occurred_at": {"type": "string"}
   }

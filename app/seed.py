@@ -43,6 +43,10 @@ def seed_users(conn):
                      "VALUES (?,?,?,?,?,?)",
                      (u["username"], u["display_name"], generate_password_hash(u["password"]), u["role"],
                       1 if u.get("must_change", True) else 0, now_str()))
+        uid = conn.execute("SELECT id FROM users WHERE username=?", (u["username"],)).fetchone()[0]
+        for c in u.get("clients", []):
+            conn.execute("INSERT OR IGNORE INTO user_clients(user_id, client_code, granted_by, granted_at) VALUES (?,?,?,?)",
+                         (uid, c, "seed", now_str()))
 
 
 def seed_esrm(conn):

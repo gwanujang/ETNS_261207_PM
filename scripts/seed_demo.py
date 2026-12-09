@@ -6,6 +6,8 @@ DB를 새로 만들고, 2025년 말부터 오늘까지 실제로 사용한 것�
   - 개정 확정 → 변경안 → 회귀 테스트 차단 → 의도된 변경 표시 → 반영 → 영향 문서 재검수
   - 샘플값 일부 검증 처리
   - 위 과정의 ESRM 이력
+  - (v2.2) 담당자 2명이 각자 다른 고객사(담당자: C001·C002 / 담당자2: C003·C004)를 맡아
+    임직원 보완 요청·고객사 확인 요청·회신·기한 초과·관리자 검토·문서 마감이 섞인 상태
 
 사용:  python scripts/seed_demo.py      (기존 DB·업로드 파일을 지우고 다시 만듦)
 """
@@ -18,13 +20,13 @@ sys.path.insert(0, str(BASE))
 
 from app import db as dbm  # noqa: E402
 from app.db import connect, loads, rows, set_clock  # noqa: E402
-from app.services import documents, settings_service, tracker, workspace  # noqa: E402
+from app.services import documents, followup, impact, issues, settings_service, tracker, workspace  # noqa: E402
 from app.services.fixing import fixer  # noqa: E402
 from app.services.inspection import engine  # noqa: E402
 from app.services.ruleset import proposals, versions  # noqa: E402
 from config.settings import DB_PATH, SAMPLE_XLSX_DIR  # noqa: E402
 
-OPERATOR, ADMIN = "담당자", "관리자"
+OPERATOR, OPERATOR2, ADMIN = "담당자", "담당자2", "관리자"
 
 
 def at(conn, when):
@@ -82,6 +84,88 @@ def approve_with_retry(conn, pid, actor):
     return []
 
 
+def _doc(conn, request_no):
+    return rows(conn, "SELECT * FROM documents WHERE esrm_request_no=? ORDER BY id DESC", (request_no,))[0]
+
+
+def _open_issue(st, owner, used, rule=None):
+    for f in st["findings"]:
+        i = f["issue"]
+        if i["owner"] == owner and i["status"] == "open" and i["id"] not in used and (rule is None or f["rule_id"] == rule):
+            used.add(i["id"])
+            return f
+    return None
+
+
+def _request(conn, d, f, due, channel, actor):
+    dr = followup.draft(conn, d, f["issue"]["id"])
+    r = followup.create(conn, d, [x["id"] for x in dr["issues"]], dr["body"], due, channel, actor)
+    conn.commit()
+    print(f"{r['request_no']} {dr['target_label']} 요청({len(dr['issues'])}건, 기한 {due})")
+    return r
+
+
+def requests_and_replies(conn):
+    """작업 화면에서 처리 주체별로 일한 흔적(요청·회신·기한 초과·관리자 검토·마감). 시계는 앞으로만 간다."""
+    d1, d2, d3 = _doc(conn, "SR-2026-000101"), _doc(conn, "SR-2026-000103"), _doc(conn, "SR-2026-000105")
+    at(conn, "2026-12-07 10:00")
+    st1 = workspace.state(conn, d1, OPERATOR)
+    st3 = workspace.state(conn, d3, OPERATOR2)
+    conn.commit()
+    used1, used3 = set(), set()
+    e1 = _open_issue(st1, "employee", used1, "YE-02")
+    e2 = _open_issue(st1, "employee", used1)
+    c1 = _open_issue(st1, "client", used1)
+    o1 = next((f for f in st1["findings"] if f["issue"]["owner"] == "operator" and f["issue"]["status"] == "open"
+               and not f["auto_ok"]), None)
+    e3 = _open_issue(st3, "employee", used3)
+    c3 = _open_issue(st3, "client", used3)
+
+    # 담당자(C001): 임직원 보완 요청 2건(하나는 곧 기한이 지남), 고객사 확인 요청, 관리자 검토 요청
+    at(conn, "2026-12-07 10:20")
+    r1 = _request(conn, d1, e1, "2026-12-11", "manual", OPERATOR) if e1 else None
+    at(conn, "2026-12-07 10:35")
+    if e2:
+        _request(conn, d1, e2, "2026-12-08", "manual", OPERATOR)          # 회신 없이 기한 지남
+    at(conn, "2026-12-07 11:00")
+    if c1:
+        _request(conn, d1, c1, "2026-12-14", "esrm_mock", OPERATOR)
+    if o1:
+        issues.transition(conn, d1["id"], o1["issue"]["id"], "admin_review", OPERATOR, "공제 판단 근거 확인 필요(가상)")
+        conn.commit()
+        print("관리자 검토 요청 1건")
+
+    # 담당자2(C003): 임직원 요청(기한 지남), 고객사 요청 → 회신(반영 필요 상태로 둠)
+    at(conn, "2026-12-07 14:00")
+    if e3:
+        _request(conn, d3, e3, "2026-12-08", "manual", OPERATOR2)
+    r3 = _request(conn, d3, c3, "2026-12-10", "esrm_mock", OPERATOR2) if c3 else None
+
+    # 12/8: 회신 도착 → 담당자는 회신대로 고쳐 재검수로 해결 확인, 담당자2는 반영 전
+    at(conn, "2026-12-08 09:30")
+    if r3:
+        followup.reply(conn, d3, r3["id"], "고객사 확인: 중복 공제 대상자는 한 곳에서만 공제(가상)", OPERATOR2)
+        conn.commit()
+        print("고객사 회신 등록(담당자2, 반영 필요)")
+    if r1:
+        at(conn, "2026-12-08 10:10")
+        followup.reply(conn, d1, r1["id"], "부양가족 총급여 0원(퇴사) 확인 자료 회신(가상)", OPERATOR)
+        conn.commit()
+        at(conn, "2026-12-08 10:25")
+        workspace.apply_edits(conn, d1, [{"sheet_key": "dependents", "row": e1["row"], "col_key": "wage", "value": 0}],
+                              "manual_edited", OPERATOR)
+        workspace.state(conn, d1, OPERATOR)
+        conn.commit()
+        print("임직원 회신 → 회신대로 수정 → 재검수에서 해결 확인")
+
+    # 오류 없는 C002 문서는 마감
+    at(conn, "2026-12-08 17:00")
+    workspace.state(conn, d2, OPERATOR)
+    impact.close_document(conn, d2, OPERATOR)
+    conn.commit()
+    print(f"{d2['original_name']}({d2['esrm_request_no']}) 마감")
+
+
 def main():
     from scripts.init_db import main as init_main
     init_main(reset=True)
@@ -124,7 +208,7 @@ def main():
     upload(conn, "연말정산_C002_2026.xlsx", "SR-2026-000103")  # 오류 없는 깨끗한 파일
     at(conn, "2026-11-18 10:40")
     settings_service.set_value(conn, "fix_mode", "auto", OPERATOR)
-    run2 = upload(conn, "연말정산_C001_2026.xlsx", "SR-2026-000105")  # 같은 양식의 다른 고객사 파일로 자동 수정 시연
+    run2 = upload(conn, "연말정산_C001_2026.xlsx", "SR-2026-000105", OPERATOR2)  # 다른 고객사(C003, 담당자2) 파일로 자동 수정 시연
     a = fixer.auto_fix_run(conn, run2["id"])
     settings_service.set_value(conn, "fix_mode", "confirm", OPERATOR)
     conn.commit()
@@ -132,7 +216,7 @@ def main():
     at(conn, "2026-11-19 15:00")
     ids = fixable(conn, run2["id"], 3, grades=("high", "medium"))
     if ids:
-        fixer.apply_fixes(conn, run2["id"], ids, "bulk", OPERATOR)
+        fixer.apply_fixes(conn, run2["id"], ids, "bulk", OPERATOR2)
         conn.commit()
         print(f"일괄 수정 {len(ids)}건")
 
@@ -181,11 +265,20 @@ def main():
         conn.commit()
         approve_with_retry(conn, vpid, ADMIN)
 
+    # ── v2.2: 처리 주체별 요청·회신, 관리자 검토, 마감 ─────────
+    requests_and_replies(conn)
+
     # 정리: 시계를 실제 시각으로 되돌림
     set_clock(None)
     settings_service.set_value(conn, "sample_clock", "", "system")
     for d in rows(conn, "SELECT * FROM documents"):   # v2.1: 작업 화면 요약(남은 항목 수) 채우기
         workspace.state(conn, d)
+    # 지난 세법 단계 소식은 모두 이미 확인한 것으로 둔다 → 다음 자동 확인에서 감지된 것만 '새 소식'·우측 하단 알림으로 뜬다
+    stage_ids = [r["id"] for r in rows(conn, "SELECT id FROM notifications WHERE kind='stage_change'")]
+    for u in rows(conn, "SELECT id FROM users"):
+        for nid in stage_ids:
+            conn.execute("INSERT OR IGNORE INTO notification_reads(notification_id, user_id, read_at) VALUES (?,?,?)",
+                         (nid, u["id"], "2026-12-08 18:00:00"))
     conn.commit()
     at_end = datetime.now().strftime("%Y-%m-%d")
     n = {t: conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]

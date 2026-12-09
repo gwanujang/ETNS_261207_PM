@@ -2,11 +2,11 @@
 import io
 from urllib.parse import quote
 
-from flask import Blueprint, abort, flash, redirect, render_template, request, send_file, url_for
+from flask import Blueprint, abort, flash, g, redirect, render_template, request, send_file, url_for
 
 from app.blueprints.auth import actor
 from app.db import get_db, loads, one, rows
-from app.services import audit, documents, esrm_service, reinspect, settings_service
+from app.services import access, audit, documents, esrm_service, reinspect, settings_service
 from app.services.fixing import fixer
 from app.services.fixing.safety import labels
 from app.services.inspection import engine, report_xlsx
@@ -21,6 +21,7 @@ def _run_or_404(conn, run_code):
     run = one(conn, "SELECT * FROM inspection_runs WHERE run_code=?", (run_code,))
     if not run:
         abort(404)
+    access.doc_for_user(conn, g.user, run["document_id"])
     return run
 
 
@@ -34,6 +35,7 @@ def index():
 def upload():
     conn = get_db()
     f = request.files.get("file")
+    access.check_request(conn, g.user, request.form.get("request_no", ""))
     if not f or not f.filename:
         flash("파일을 선택하세요.", "error")
         return redirect(url_for("work.start"))
@@ -146,6 +148,7 @@ def download_revision(rev_id):
     rev = one(conn, "SELECT r.*, d.original_name FROM revisions r JOIN documents d ON d.id=r.document_id WHERE r.id=?", (rev_id,))
     if not rev:
         abort(404)
+    access.doc_for_user(conn, g.user, rev["document_id"])
     stem = rev["original_name"].rsplit(".", 1)[0]
     return _send(conn, storage_path(rev["file_path"]), f"{stem}_v{rev['version_no']}.xlsx", f"revision v{rev['version_no']}", rev["document_id"])
 
@@ -153,7 +156,5 @@ def download_revision(rev_id):
 @bp.route("/documents/<int:doc_id>/original")
 def download_original(doc_id):
     conn = get_db()
-    d = one(conn, "SELECT * FROM documents WHERE id=?", (doc_id,))
-    if not d:
-        abort(404)
+    d = access.doc_for_user(conn, g.user, doc_id)
     return _send(conn, storage_path(d["stored_path"]), d["original_name"], "original", doc_id)

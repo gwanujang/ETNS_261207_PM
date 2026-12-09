@@ -2,7 +2,65 @@
 {% block title %}개정 항목{% endblock %}
 {% block content %}
 <p><a href="{{ url_for('work.news') }}">← 기준 변경 소식</a></p>
-<h1>{{ it.title or it.item_key }} {{ m.stage(it.stage) }} {% if it.is_sample %}<span class="badge sample">가상 샘플</span>{% endif %}</h1>
+<h1>{{ it.title or it.item_key }} {% if it.is_sample %}<span class="badge sample" title="가상 샘플 이벤트입니다. 실제 의안·공포 정보가 아닙니다.">샘플 이벤트 · 실시간 아님</span>{% endif %}</h1>
+
+{% macro fmtv(v) %}{% if v is none %}<span class="muted">(없음)</span>{% elif v is number %}{{ '{:,}'.format(v) }}{% else %}{{ v|pretty if (v is mapping or (v is iterable and v is not string)) else v }}{% endif %}{% endmacro %}
+<div class="panel tracks">
+  <div class="track">
+    <div class="tk-h">법령 상태 <span class="small muted">국회·정부 절차가 어디까지 왔는지</span></div>
+    {% set li = LEGAL_STEPS|map(attribute=0)|list %}{% set cur = li.index(it.stage) if it.stage in li else -1 %}
+    <ol class="steps">{% for k, label in LEGAL_STEPS %}<li class="{{ 'done' if loop.index0 < cur else 'on' if loop.index0 == cur else '' }}">{{ label }}</li>{% endfor %}</ol>
+    {% if it.stage == 'closed' %}<div class="small"><span class="badge">종결</span> {{ it.closed_reason or '' }}</div>{% endif %}
+  </div>
+  <div class="track">
+    <div class="tk-h">시스템 반영 상태 <span class="small muted">검수 기준에 들어갔는지 (법령 확정과 별개)</span></div>
+    <ol class="steps">{% for k, label in SYSTEM_STEPS %}<li class="{{ 'done' if loop.index0 < sys.step else 'on' if (loop.index0 == sys.step and sys.key not in ('waiting','none','held')) else '' }}">{{ label }}</li>{% endfor %}</ol>
+    <div class="small"><span class="badge {{ {'applied':'ok','held':'err','review':'warn','testing':'info','drafting':'warn'}.get(sys.key, '') }}">{{ sys.label }}</span>
+      {% if sys.reason %}<span class="muted">{{ sys.reason }}</span>{% endif %}
+      {% if sys.proposal %} · <a href="{{ url_for('proposals.detail', pid=sys.proposal.id) }}">변경안 #{{ sys.proposal.id }}</a>{% endif %}</div>
+  </div>
+  <div class="track src">
+    <div class="tk-h">출처 · 확인 시각</div>
+    {% for s in sources %}<div class="small">{% if s.url %}<a href="{{ s.url }}" target="_blank" rel="noopener">{{ s.name }} ↗</a>{% else %}{{ s.name }}{% endif %}
+      <span class="muted">· 마지막 확인 {{ (s.checked_at or '')[:16] }} · 이벤트 {{ s.events }}건</span></div>
+    {% else %}<div class="small muted">수집 기록 없음</div>{% endfor %}
+    {% if it.is_sample %}<div class="small" style="color:var(--warn)">샘플 이벤트입니다. 실시간 법령 정보가 아니며 공식 출처 링크를 걸지 않습니다.</div>{% endif %}
+  </div>
+</div>
+
+<div class="panel">
+  <h2 style="margin-top:0">영향 분석 {% if analysis.mode == 'applied' %}<span class="badge ok">반영 후 실제 재검수 결과</span>{% elif analysis.clients %}<span class="badge warn">반영 전 · 영향 가능 문서</span>{% endif %}</h2>
+  <div class="kv small">
+    <div>적용 귀속연도</div><div>{{ analysis.tax_year or '미정' }}</div>
+    <div>영향 룰</div><div>{% for r in analysis.rules %}<span class="badge">{{ r }}</span> {% else %}<span class="muted">미지정</span>{% endfor %}</div>
+  </div>
+  {% if analysis.params %}
+  <table class="small" style="margin-top:8px"><thead><tr><th>기준값</th><th>변경 전</th><th>변경 후</th></tr></thead><tbody>
+    {% for p in analysis.params %}<tr><td class="mono">{{ p.rule_id }}.{{ p.param_key }}</td><td>{{ fmtv(p.before) }}</td><td><b>{{ fmtv(p.after) }}</b></td></tr>{% endfor %}
+  </tbody></table>
+  {% endif %}
+  {% if analysis.clients %}
+  <table style="margin-top:10px">
+    <thead><tr><th>고객사</th><th>문서</th><th>직원</th>{% if analysis.mode == 'applied' %}<th>결과가 달라진 문서</th><th>새 오류</th><th>사라진 오류</th><th>제안 값 변경</th><th title="오류 영향 금액 합계의 변화. 세액을 다시 계산한 값이 아닙니다.">예상 세액 변화(참고용)</th>{% endif %}<th>마감 문서 정정 검토</th></tr></thead>
+    <tbody>
+    {% for c in analysis.clients + [dict(analysis.totals, client_name='합계', client_code='')] %}
+    <tr class="{{ 'total' if not c.client_code }}">
+      <td>{% if c.client_code %}{{ c.client_name }} <span class="small muted mono">{{ c.client_code }}</span>{% else %}<b>합계</b>{% endif %}</td>
+      <td>{{ c.documents }}</td><td>{{ c.employees }}명</td>
+      {% if analysis.mode == 'applied' %}<td>{{ c.changed_documents }}</td><td>{{ c.added }}</td><td>{{ c.removed }}</td><td>{{ c.changed }}</td>
+      <td>{{ '{:+,}'.format(c.impact_delta) }}원</td>{% endif %}
+      <td>{% if c.closed_corrections %}<span class="badge warn">{{ c.closed_corrections }}</span>{% else %}-{% endif %}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <p class="small muted">보이는 범위: {{ '전체 고객사' if current_user.role == 'admin' else '배정된 고객사만' }}. 예상 세액 변화는 오류 영향 금액 합계의 차이로 참고용입니다. 마감된 문서는 결과를 바꾸지 않고 '정정 검토 대상'으로만 표시합니다.</p>
+  {% elif analysis.rules and analysis.tax_year %}
+  <p class="muted small">영향받는 문서가 없습니다(같은 귀속연도에 이 룰로 검수한 문서 없음).</p>
+  {% else %}
+  <p class="muted small">적용 귀속연도와 영향 룰이 정해지면 영향 문서를 계산합니다.</p>
+  {% endif %}
+</div>
 <div class="grid g2">
   <div class="panel">
     <div class="kv">

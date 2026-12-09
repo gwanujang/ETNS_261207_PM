@@ -40,10 +40,13 @@ def list_for(conn, user, kind=None, unread_only=False, limit=200):
         sql += " AND r.read_at IS NULL"
     sql += " ORDER BY n.id DESC LIMIT ?"
     args.append(limit)
-    return rows(conn, sql, args)
+    from app.services import access
+    return access.filter_notifications(conn, user, rows(conn, sql, args))
 
 
 def unread_count(conn, user) -> int:
+    if user["role"] != "admin":
+        return len(list_for(conn, user, unread_only=True, limit=10000))
     clause, params = _role_clause(user["role"])
     return conn.execute(
         "SELECT COUNT(*) FROM notifications n LEFT JOIN notification_reads r ON r.notification_id=n.id AND r.user_id=? "
@@ -57,3 +60,28 @@ def mark_read(conn, user, notification_id=None):
     for nid in targets:
         conn.execute("INSERT OR IGNORE INTO notification_reads(notification_id, user_id, read_at) VALUES (?,?,?)",
                      (nid, user["id"], now_str()))
+
+
+# ── 우측 하단 세법 변경 알림(모든 화면) ───────────────────────
+TOAST_PREF = "law_toast_seen"
+
+
+def toasts(conn, user, limit=3):
+    """아직 읽지 않았고, 사용자가 닫지 않은 세법 단계 변경 알림. 닫아도 '안 읽음'은 그대로(알림 센터·소식 화면에 남음)."""
+    if not user:
+        return {"items": [], "more": 0}
+    from app.services.workspace import get_prefs
+    seen = int(get_prefs(conn, user["id"], TOAST_PREF) or 0)
+    items, items_seen = [], set()
+    for n in list_for(conn, user, kind="stage_change", unread_only=True, limit=100):   # 최신 순 → 개정 항목마다 최신 단계 하나
+        if n["id"] > seen and n["item_id"] not in items_seen:
+            items_seen.add(n["item_id"])
+            items.append(n)
+    return {"items": items[:limit], "more": max(0, len(items) - limit), "max_id": max((n["id"] for n in items), default=0)}
+
+
+def dismiss_toasts(conn, user, upto):
+    from app.services.workspace import get_prefs, set_pref
+    seen = int(get_prefs(conn, user["id"], TOAST_PREF) or 0)
+    if upto > seen:
+        set_pref(conn, user["id"], TOAST_PREF, str(upto))

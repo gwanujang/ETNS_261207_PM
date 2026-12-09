@@ -29,7 +29,6 @@ DISCLAIMER = "본 서비스는 검수 보조 도구이며 최종 판단과 책�
 
 # 설정 화면에서 바꾸는 운영 정책 기본값(세법 수치 아님)
 DEFAULT_SETTINGS = {
-    "collect_time": "07:00",
     "tracked_laws": ["소득세법", "소득세법 시행령", "소득세법 시행규칙", "조세특례제한법", "조세특례제한법 시행령"],
     "notify_stages": ["detected", "candidate", "passed", "confirmed", "effective", "closed"],
     "auto_apply_enabled": False,

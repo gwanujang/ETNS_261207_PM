@@ -39,10 +39,13 @@ def mask_obj(obj):
 
 
 def mask_empno(emp_no) -> str:
+    """사번: 앞 1자리와 끝 2자리만 남긴다(E001 → E*01). 같은 문서 안에서 직원끼리 구분은 되고 전체 사번은 드러나지 않는다."""
     s = "" if emp_no is None else str(emp_no)
     if len(s) <= 2:
         return "*" * len(s)
-    return s[:2] + "*" * (len(s) - 2)
+    if len(s) == 3:
+        return s[0] + "*" + s[2]
+    return s[0] + "*" * (len(s) - 3) + s[-2:]
 
 
 def strip_pii(text, names=()) -> str:

@@ -9,14 +9,15 @@ from app.services import audit
 
 bp = Blueprint("auth", __name__)
 
-PUBLIC = {"auth.login", "static"}
+PUBLIC = {"auth.login", "static", "main.cron_daily"}   # cron은 CRON_SECRET으로 따로 막는다
 
 
 def load_user():
     g.user = None
     uid = session.get("uid")
     if uid:
-        g.user = one(get_db(), "SELECT id, username, display_name, role, must_change_pw FROM users WHERE id=?", (uid,))
+        g.user = one(get_db(), "SELECT id, username, display_name, role, must_change_pw FROM users "
+                               "WHERE id=? AND disabled_at IS NULL", (uid,))
     if request.endpoint in PUBLIC or request.endpoint is None:
         return None
     if g.user is None:
@@ -44,7 +45,7 @@ def login():
     if request.method == "POST":
         conn = get_db()
         u = one(conn, "SELECT * FROM users WHERE username=?", (request.form.get("username", "").strip(),))
-        if u and check_password_hash(u["password_hash"], request.form.get("password", "")):
+        if u and not u["disabled_at"] and check_password_hash(u["password_hash"], request.form.get("password", "")):
             session.clear()
             session["uid"] = u["id"]
             audit.log(conn, u["display_name"], "LOGIN", "user", u["username"], commit=True)

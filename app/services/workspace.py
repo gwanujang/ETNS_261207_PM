@@ -16,7 +16,7 @@ from openpyxl.styles import Font, PatternFill
 from openpyxl.utils import get_column_letter
 
 from app.db import dumps, loads, now_str, one, rows
-from app.services import audit, documents, esrm_service, issues, privacy, settings_service
+from app.services import audit, impact, documents, esrm_service, followup, issues, privacy, settings_service
 from app.services.fixing import fixer, safety
 from app.services.inspection import engine, explainer
 from app.services.inspection.document import Document, Row, parse_workbook, to_number
@@ -198,7 +198,13 @@ def state(conn, document, actor=None):
         _import_old_skips(conn, document, run, findings)
     items = _decorate(conn, document, findings, meta, version["id"], doc.letters)
     issues.sync(conn, document, items, findings, version["id"], actor)
-    open_items = [i for i in items if not i["skipped"]]
+    followup.close_finished(conn, document["id"], actor)
+    reqs = followup.open_map(conn, document["id"])
+    for i in items:
+        i["request"] = reqs.get(i["issue"]["id"])
+        i["evidence"] = followup.evidence_for(i["rule_id"]) if i["issue"]["owner"] == "employee" else []
+        i["accepted"] = i["issue"]["status"] == "accepted"
+    open_items = [i for i in items if not i["skipped"] and not i["accepted"]]
     s1 = sum(1 for i in open_items if i["stage"] == 1)
     s2 = sum(1 for i in open_items if i["stage"] == 2)
     conn.execute("INSERT INTO work_summary(document_id, open_count, stage1, stage2, revision_no, updated_at) VALUES (?,?,?,?,?,?) "
@@ -207,15 +213,22 @@ def state(conn, document, actor=None):
                  (document["id"], len(open_items), s1, s2, ver, now_str()))
     return {
         "document": {"id": document["id"], "name": document["original_name"], "request_no": document["esrm_request_no"],
-                     "client_code": document["client_code"], "tax_year": document["tax_year"], "revision": ver},
+                     "client_code": document["client_code"], "tax_year": document["tax_year"], "revision": ver,
+                     "closed_at": document.get("closed_at"), "closed_by": document.get("closed_by")},
+        "corrections": impact.corrections(conn, document["id"]),
         "version": {"id": version["id"], "label": version["label"], "is_latest": not newer_versions(conn, document, version)},
         "notice": len(newer_versions(conn, document, version)),
         "fix_mode": settings_service.get(conn, "fix_mode"),
         "sheets": sheet_payload(doc),
         "findings": items,
         "counts": {"1": s1, "2": s2, "skipped": sum(1 for i in items if i["skipped"])},
+        "requests": followup.list_for(conn, document["id"]),
         "auto_fixed": auto_fixed_list(conn, document["id"]),
         "issues": issues.summary(conn, document["id"]),
+        "progress": issues.progress(conn, document["id"],
+                                    {issues.emp_key(r.text("emp_no")) for k in ("employees", "results") for r in doc.rows(k)},
+                                    settings_service.today(conn).isoformat()),
+        "today": settings_service.today(conn).isoformat(),
         "owners": issues.owner_labels(),
     }
 
@@ -274,7 +287,7 @@ def _header_letter(ws, title):
 
 def apply_edits(conn, document, edits, method, actor):
     """edits: [{sheet_key, row, col_key, value, rule_id?, rule_version?, suggestion?}] → 적용된 change_log id 목록."""
-    if method not in ("confirm", "auto", "manual_edited"):
+    if method not in ("confirm", "auto", "bulk", "manual_edited"):
         raise WorkError("알 수 없는 수정 방식")
     sheets = tpl()["sheets"]
     src, cur_ver = fixer.current_file(conn, document)
@@ -316,14 +329,47 @@ def apply_edits(conn, document, edits, method, actor):
     wb.save(path)
     wb.close()
     rule_ids = [e.get("rule_id") for *_x, e in pending]
-    action = {"confirm": "FIX_APPROVE", "auto": "FIX_AUTO", "manual_edited": "CELL_EDIT"}[method]
+    action = {"confirm": "FIX_APPROVE", "auto": "FIX_AUTO", "bulk": "FIX_BULK", "manual_edited": "CELL_EDIT"}[method]
     audit.log(conn, actor, action, "document", document["id"],
               {"cells": [f"{s}!{c}" for s, c, *_ in pending], "rules": [r for r in rule_ids if r], "revision": cur_ver + 1})
-    if method in ("confirm", "auto"):
+    if method in ("confirm", "auto", "bulk"):
         esrm_service.record(conn, document["esrm_request_no"], "AUTO_FIXED" if method == "auto" else "FIX_APPROVED",
                             esrm_service.edit_payload(run, document["id"], rule_ids, method, actor),
                             client_code=document["client_code"])
     return ids
+
+
+def preview_fix(conn, document, key, value=None):
+    """[수정하면?] 미리보기: 작업 사본을 복사해 값을 바꿔 다시 검사한다(저장하지 않음, 룰 코드만).
+    → 이 수정으로 사라지는 오류, 새로 생기는 오류(예: 정산결과 기대값 변화), 영향 금액."""
+    item, f = _find(conn, document, key)
+    new = f["suggested"] if value is None else value
+    if new is None:
+        raise WorkError("제안 값이 없는 오류입니다")
+    base, _p, _v = load_current(conn, document)
+    version, _run = pinned_version(conn, document)
+    sheets = {k: list(v) for k, v in base.sheets.items()}
+    rows_ = sheets.get(f["sheet_key"], [])
+    for n, r in enumerate(rows_):
+        if r.row == f["row"]:
+            vals = dict(r.values)
+            vals[f["column_key"]] = coerce(f["sheet_key"], f["column_key"], new)
+            rows_[n] = Row(r.sheet_key, r.sheet_name, r.row, vals, r.letters)
+            break
+    doc2 = Document(tax_year=base.tax_year, sheets=sheets, letters=copy.deepcopy(base.letters))
+    before, meta = evaluate_doc(conn, document, base, version["id"])
+    after, meta2 = evaluate_doc(conn, document, doc2, version["id"])
+    bk = {issues.issue_key(x): x for x in before}
+    ak = {issues.issue_key(x): x for x in after}
+    gone_f = [x for k, x in bk.items() if k not in ak]
+    new_f = [x for k, x in ak.items() if k not in bk]
+    gone = _decorate(conn, document, gone_f, meta, version["id"], base.letters)
+    added = _decorate(conn, document, new_f, meta2, version["id"], doc2.letters)
+    short = lambda i: {"title": i["title"], "location": i["location"], "current_text": i["current_text"],
+                       "suggested_text": i["suggested_text"], "impact": i["impact"]}
+    return {"preview": {"cell": item["location"], "from": item["current_text"],
+                        "to": explainer.fmt_value(new, f["column_key"]), "impact": f["impact"],
+                        "resolves": [short(i) for i in gone], "creates": [short(i) for i in added]}}
 
 
 def _find(conn, document, key):
@@ -380,6 +426,32 @@ def auto_fix(conn, document, actor="system(자동 수정)"):
         edits.append({"sheet_key": f["sheet_key"], "row": f["row"], "col_key": f["column_key"], "value": f["suggested"],
                       "rule_id": f["rule_id"], "rule_version": f["rule_version"], "suggestion": f["suggested"]})
     return apply_edits(conn, document, edits, "auto", actor) if edits else []
+
+
+def bulk_fix(conn, document, rule_id, actor):
+    """[같은 오류 모두 수정]: 한 룰의 오류 중 자동 수정 안전 조건을 모두 만족하고, 아직 담당자 처리 단계(미처리·수정 검토 중)인
+    것만 제안 값으로 고친다. 공제 요건 판단·요청 중·관리자 검토 중인 오류는 건드리지 않는다."""
+    doc, _p, _v = load_current(conn, document)
+    version, _run = pinned_version(conn, document)
+    findings, meta = evaluate_doc(conn, document, doc, version["id"])
+    items = _decorate(conn, document, findings, meta, version["id"])
+    state_by_key = {r["issue_key"]: r["status"] for r in rows(conn, "SELECT issue_key, status FROM issues WHERE document_id=?",
+                                                               (document["id"],))}
+    edits, seen = [], set()
+    for item, f in zip(items, findings):
+        if f["rule_id"] != rule_id or not item["auto_ok"] or item["skipped"] or f["is_eligibility"]:
+            continue
+        if state_by_key.get(issues.issue_key(f), "open") not in ("open", "in_review"):
+            continue
+        cell = (f["sheet"], f["cell"])
+        if cell in seen:
+            continue
+        seen.add(cell)
+        edits.append({"sheet_key": f["sheet_key"], "row": f["row"], "col_key": f["column_key"], "value": f["suggested"],
+                      "rule_id": f["rule_id"], "rule_version": f["rule_version"], "suggestion": f["suggested"]})
+    if not edits:
+        raise WorkError("안전 조건을 만족하는 같은 오류가 없습니다")
+    return apply_edits(conn, document, edits, "bulk", actor)
 
 
 def auto_fixed_list(conn, document_id):

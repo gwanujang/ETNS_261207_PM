@@ -74,6 +74,7 @@ def evaluate(doc, params, meta, rule_versions, rmeta, prior_params=None, other_d
                 "rule_id": rule_id, "rule_version": rule_versions.get(rule_id, 1),
                 "sheet_key": f.row.sheet_key, "sheet": f.sheet, "cell": f.cell, "row": f.row.row,
                 "column_key": f.column_key, "row_key_masked": privacy.mask_empno(f.row.text("emp_no")),
+                "emp_hash": privacy.pii_hash_text(f.row.text("emp_no"))[:16] if f.row.text("emp_no") else None,
                 "related": f.related, "vars": {k: _jsonable(v) if not isinstance(v, list) else v for k, v in f.vars.items()},
                 "param_refs": [list(k) for k in f.param_refs],
                 "source_ref": source_ref, "source_url": source_url,

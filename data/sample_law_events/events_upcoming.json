@@ -1,0 +1,14 @@
+{
+  "_comment": "앞으로 들어올 가상 개정 이벤트(시연용, 전부 가상). 매일 새벽 자동 확인이 샘플 시계를 실제 날짜(KST)에 맞추므로 그날이 되면 수집되어 우측 하단 알림이 뜬다. 실제 의안·공포 정보가 아니다.",
+  "events": [
+    {"source": "assembly", "source_key": "SAMPLE-2216000", "observed_on": "2026-12-10",
+     "fields": {"bill_no": "SAMPLE-2216000", "law_name": "소득세법", "title": "소득세법 일부개정법률안(가상) - 근로소득공제 한도 조정",
+                "summary": "근로소득공제 한도 2,000만원 → 2,200만원 조정(가상)", "proposed_date": "2026-12-10", "articles": ["소득세법 제47조"]}},
+    {"source": "assembly", "source_key": "SAMPLE-2213000", "observed_on": "2026-12-11",
+     "fields": {"bill_no": "SAMPLE-2213000", "committee_passed_date": "2026-12-11"}},
+    {"source": "assembly", "source_key": "SAMPLE-2216000", "observed_on": "2026-12-14",
+     "fields": {"bill_no": "SAMPLE-2216000", "committee_passed_date": "2026-12-14"}},
+    {"source": "assembly", "source_key": "SAMPLE-2216000", "observed_on": "2026-12-17",
+     "fields": {"bill_no": "SAMPLE-2216000", "plenary_passed_date": "2026-12-17"}}
+  ]
+}

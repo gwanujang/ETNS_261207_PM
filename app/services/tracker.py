@@ -1,5 +1,6 @@
 """개정 항목 추적: 수집 → 항목 병합 → 5단계 판정(원천 필드 규칙) → 단계 변경 시에만 알림 → 확정 시 변경안 생성."""
 import hashlib
+import time
 from datetime import date
 
 from app.adapters.law import ADAPTERS, LawSourceError
@@ -168,7 +169,7 @@ def _notify_stage(conn, item, old, new, ev):
                 link=f"/amendments/{item['id']}", item_id=item["id"], to_stage=new)
 
 
-def collect(conn, actor="system"):
+def collect(conn, actor="system", retries=1):
     s = settings_service.get_all(conn)
     today = settings_service.today(conn)
     codes = ["sample"] if s.get("sample_mode") else ["moleg", "assembly"]
@@ -178,11 +179,18 @@ def collect(conn, actor="system"):
         src = one(conn, "SELECT * FROM law_sources WHERE code=?", (code,))
         if not src or not src["enabled"]:
             continue
-        try:
-            events = ADAPTERS[code]().fetch_changes(today, s.get("tracked_laws") or [])
-        except LawSourceError as e:
-            conn.execute("UPDATE law_sources SET last_error=?, last_error_at=? WHERE id=?", (str(e), now_str(), src["id"]))
-            summary["errors"][code] = str(e)
+        events, err = None, None
+        for attempt in range(max(1, retries)):      # 자동 확인은 출처별로 최대 3회 다시 시도
+            try:
+                events = ADAPTERS[code]().fetch_changes(today, s.get("tracked_laws") or [])
+                break
+            except LawSourceError as e:
+                err = f"{e} (시도 {attempt + 1}/{max(1, retries)})"
+                if attempt + 1 < retries:
+                    time.sleep(min(2 ** attempt, 5))
+        if events is None:
+            conn.execute("UPDATE law_sources SET last_error=?, last_error_at=? WHERE id=?", (err, now_str(), src["id"]))
+            summary["errors"][code] = err
             continue
         for e in sorted(events, key=lambda x: (x["observed_on"], x["source_key"])):
             h = _hash(e)

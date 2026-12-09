@@ -1,12 +1,17 @@
 """대시보드·알림 센터·설정·감사 로그."""
 import csv
 import io
+import os
 
-from flask import Blueprint, Response, flash, g, redirect, render_template, request, url_for
+from flask import Blueprint, Response, flash, g, jsonify, redirect, render_template, request, url_for
 
 from app.blueprints.auth import actor, admin_required
-from app.db import get_db, loads, rows
-from app.services import audit, issues, notify, settings_service
+import secrets
+
+from werkzeug.security import generate_password_hash
+
+from app.db import get_db, loads, now_str, one, rows
+from app.services import access, audit, issues, notify, settings_service
 from config.settings import STAGES
 
 bp = Blueprint("main", __name__)
@@ -32,6 +37,15 @@ def notifications():
     return render_template("notifications.html", items=items, kind=kind, unread=unread)
 
 
+@bp.route("/notifications/dismiss-toasts", methods=["POST"])
+def notifications_dismiss_toasts():
+    """우측 하단 알림 [닫기]: 팝업만 닫는다. 알림은 '안 읽음'으로 DB에 남는다."""
+    conn = get_db()
+    notify.dismiss_toasts(conn, g.user, int(request.form.get("upto") or 0))
+    conn.commit()
+    return jsonify({"ok": True})
+
+
 @bp.route("/notifications/read", methods=["POST"])
 def notifications_read():
     conn = get_db()
@@ -43,7 +57,7 @@ def notifications_read():
 
 
 SETTING_FIELDS = {
-    "collect_time": "str", "tracked_laws": "lines", "notify_stages": "multi", "auto_apply_enabled": "bool",
+    "tracked_laws": "lines", "notify_stages": "multi", "auto_apply_enabled": "bool",
     "fix_mode": "str", "auto_fix_rules": "multi", "auto_fix_amount_threshold": "int", "auto_fix_min_confidence": "float",
     "recent_rule_protect_days": "int", "reinspect_window_days": "int", "llm_enabled": "bool", "llm_model": "str",
     "sample_mode": "bool", "sample_clock": "str", "esrm_adapter": "str", "presentation_mode": "bool",
@@ -82,8 +96,6 @@ def settings():
                 audit.log(conn, actor(), "SETTING_CHANGE", "setting", key, {"before": before.get(key), "after": val})
         _save_rule_owners(conn, before.get("rule_owners") or {})
         conn.commit()
-        from app import scheduler
-        scheduler.reschedule(conn)
         flash("설정을 저장했습니다.", "ok")
         return redirect(url_for("main.settings"))
     rules = rows(conn, "SELECT rule_id, name, auto_fixable FROM rules ORDER BY rule_id")
@@ -158,6 +170,101 @@ def _audit_query(conn):
         sql += " AND ts<=?"
         args.append(request.args["to"] + " 23:59:59")
     return rows(conn, sql + " ORDER BY id DESC LIMIT 1000", args)
+
+
+# ── 사용자·고객사 배정(관리자) ─────────────────────────────
+@bp.route("/users")
+@admin_required
+def users():
+    conn = get_db()
+    us = rows(conn, "SELECT id, username, display_name, role, must_change_pw, disabled_at, created_at FROM users ORDER BY id")
+    assigned = {}
+    for r in rows(conn, "SELECT user_id, client_code FROM user_clients"):
+        assigned.setdefault(r["user_id"], set()).add(r["client_code"])
+    clients = access.all_clients(conn)
+    by_client = {c: [u["display_name"] for u in us if u["role"] == "operator" and not u["disabled_at"]
+                     and c in assigned.get(u["id"], set())] for c in clients}
+    return render_template("users.html", users=us, assigned=assigned, clients=clients, by_client=by_client)
+
+
+def _temp_password():
+    return secrets.token_urlsafe(6)
+
+
+def _active_admins(conn, excluding=None):
+    return conn.execute("SELECT COUNT(*) FROM users WHERE role='admin' AND disabled_at IS NULL AND id<>?",
+                        (excluding or 0,)).fetchone()[0]
+
+
+@bp.route("/users/new", methods=["POST"])
+@admin_required
+def user_new():
+    conn = get_db()
+    username = (request.form.get("username") or "").strip()
+    name = (request.form.get("display_name") or "").strip()
+    role = request.form.get("role") if request.form.get("role") in ("operator", "admin") else "operator"
+    if not username or not name or not username.replace("_", "").replace(".", "").isalnum() or len(username) > 40:
+        flash("아이디(영문·숫자)와 이름을 입력하세요.", "error")
+        return redirect(url_for("main.users"))
+    if one(conn, "SELECT 1 FROM users WHERE username=?", (username,)):
+        flash("이미 있는 아이디입니다.", "error")
+        return redirect(url_for("main.users"))
+    pw = _temp_password()
+    cur = conn.execute("INSERT INTO users(username, display_name, password_hash, role, must_change_pw, created_at) "
+                       "VALUES (?,?,?,?,1,?)", (username, name, generate_password_hash(pw), role, now_str()))
+    uid = cur.lastrowid
+    access.set_clients(conn, uid, request.form.getlist("clients"), actor())
+    audit.log(conn, actor(), "USER_CREATE", "user", username, {"role": role})
+    conn.commit()
+    flash(f"'{name}' 계정을 만들었습니다. 임시 비밀번호: {pw} (첫 로그인 때 바꾸게 됩니다. 이 화면을 벗어나면 다시 볼 수 없습니다)", "ok")
+    return redirect(url_for("main.users"))
+
+
+@bp.route("/users/<int:uid>", methods=["POST"])
+@admin_required
+def user_update(uid):
+    conn = get_db()
+    u = one(conn, "SELECT * FROM users WHERE id=?", (uid,))
+    if not u:
+        return redirect(url_for("main.users"))
+    act = request.form.get("act")
+    me = uid == g.user["id"]
+    if act == "save":
+        role = request.form.get("role") if request.form.get("role") in ("operator", "admin") else u["role"]
+        if role != u["role"]:
+            if u["role"] == "admin" and (me or not _active_admins(conn, uid)):
+                flash("자기 자신이나 마지막 관리자의 권한은 낮출 수 없습니다.", "error")
+                return redirect(url_for("main.users"))
+            conn.execute("UPDATE users SET role=? WHERE id=?", (role, uid))
+            audit.log(conn, actor(), "USER_ROLE", "user", u["username"], {"from": u["role"], "to": role})
+        access.set_clients(conn, uid, request.form.getlist("clients"), actor())
+        flash(f"'{u['display_name']}' 설정을 저장했습니다.", "ok")
+    elif act in ("disable", "enable"):
+        if act == "disable" and (me or (u["role"] == "admin" and not _active_admins(conn, uid))):
+            flash("자기 자신이나 마지막 관리자는 사용 중지할 수 없습니다.", "error")
+            return redirect(url_for("main.users"))
+        conn.execute("UPDATE users SET disabled_at=? WHERE id=?", (now_str() if act == "disable" else None, uid))
+        audit.log(conn, actor(), "USER_DISABLE" if act == "disable" else "USER_ENABLE", "user", u["username"])
+        flash(f"'{u['display_name']}' 계정을 {'사용 중지' if act == 'disable' else '다시 사용'}합니다.", "ok")
+    elif act == "reset":
+        pw = _temp_password()
+        conn.execute("UPDATE users SET password_hash=?, must_change_pw=1 WHERE id=?", (generate_password_hash(pw), uid))
+        audit.log(conn, actor(), "USER_PW_RESET", "user", u["username"])
+        flash(f"'{u['display_name']}' 임시 비밀번호: {pw} (첫 로그인 때 바꾸게 됩니다)", "ok")
+    conn.commit()
+    return redirect(url_for("main.users"))
+
+
+# ── 매일 자동 확인(Vercel Cron) ─────────────────────────────
+@bp.route("/api/cron/daily")
+def cron_daily():
+    """Vercel Cron이 매일 06:00(KST) 부른다. Authorization: Bearer <CRON_SECRET> 이 맞을 때만 실행(로그인 없음)."""
+    secret = os.environ.get("CRON_SECRET", "")
+    if not secret or request.headers.get("Authorization", "") != f"Bearer {secret}":
+        return jsonify({"ok": False, "error": "forbidden"}), 403
+    from app.services import monitor
+    result = monitor.run_daily(get_db(), trigger="cron")
+    return jsonify({"ok": not result["errors"], **result})
 
 
 @bp.route("/audit")

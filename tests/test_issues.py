@@ -38,7 +38,7 @@ def test_every_finding_becomes_one_issue(operator, conn, sample_xlsx):
 def test_fix_resolves_by_recheck_and_revert_reopens(operator, conn, sample_xlsx):
     doc_id = _upload(operator, conn, sample_xlsx)
     st = _state(operator, doc_id)
-    f = next(x for x in st["findings"] if x["suggested"] is not None and x["sheet_key"] == "results")
+    f = next(x for x in st["findings"] if x["suggested"] is not None and x["sheet_key"] == "dependents")
     iid = f["issue"]["id"]
     r = _api(operator, f"/api/docs/{doc_id}/fix", {"key": f["key"]})
     assert r["ok"]
@@ -127,3 +127,48 @@ def test_issue_events_append_only(operator, conn, sample_xlsx):
         conn.execute("UPDATE issue_events SET kind='x'")
     with pytest.raises(Exception):
         conn.execute("DELETE FROM issue_events")
+
+
+def test_chain_errors_wait_instead_of_resolving(operator, conn, sample_xlsx):
+    """정산결과 한 행에 세액 사슬 오류가 여럿일 때 앞 칸만 고치면 뒤 칸 오류는 '해결'이 아니라 '앞 단계 오류에 묶임'."""
+    doc_id = _upload(operator, conn, sample_xlsx)
+    st = _state(operator, doc_id)
+    rowmap = {}
+    for f in st["findings"]:
+        if f["sheet_key"] == "results":
+            rowmap.setdefault(f["row"], []).append(f)
+    row, fs = next((k, v) for k, v in rowmap.items()
+                   if any(x["rule_id"] == "YE-17" for x in v) and any(x["rule_id"] == "YE-12" for x in v))
+    first = next(x for x in fs if x["rule_id"] == "YE-17")
+    r = _api(operator, f"/api/docs/{doc_id}/fix", {"key": first["key"]})
+    assert r["ok"]
+    left = [x for x in r["state"]["findings"] if x["sheet_key"] == "results" and x["row"] == row]
+    assert left, "소득공제합계 같은 앞 단계 오류가 남아 있어야 한다"
+    status = {i["id"]: i["status"] for i in conn.execute("SELECT id, status FROM issues WHERE document_id=?", (doc_id,))}
+    gone = [x for x in fs if x["key"] not in {y["key"] for y in left} and x["issue"]["id"] != first["issue"]["id"]]
+    assert gone and all(status[x["issue"]["id"]] == "chained" for x in gone)
+    assert status[first["issue"]["id"]] == "chained" or status[first["issue"]["id"]] == "resolved"
+    pg = r["state"]["progress"]
+    assert pg["queues"]["chained"] >= len(gone)
+    # 남은 앞 단계 오류를 고치면 묶였던 오류가 다시 열린다(재발로 세지 않음)
+    for x in left:
+        if x["suggested"] is not None:
+            r = _api(operator, f"/api/docs/{doc_id}/fix", {"key": x["key"]})
+            break
+    rows = {i["id"]: dict(i) for i in conn.execute("SELECT * FROM issues WHERE document_id=?", (doc_id,))}
+    again = [rows[x["issue"]["id"]] for x in gone if rows[x["issue"]["id"]]["status"] == "open"]
+    assert again and all(a["reopen_count"] == 0 for a in again)
+
+
+def test_progress_metrics(operator, conn, sample_xlsx):
+    doc_id = _upload(operator, conn, sample_xlsx)
+    st = _state(operator, doc_id)
+    pg = st["progress"]
+    assert pg["employees"] > 0 and pg["inspected"] == pg["employees"]
+    assert pg["found"] == st["issues"]["total"] and pg["resolved"] == 0 and pg["resolve_rate"] == 0.0
+    assert pg["done_employees"] < pg["employees"]
+    assert pg["queues"]["employee_todo"] > 0 and pg["queues"]["operator"] > 0
+    f = next(x for x in st["findings"] if x["suggested"] is not None and x["sheet_key"] == "dependents")
+    r = _api(operator, f"/api/docs/{doc_id}/fix", {"key": f["key"]})
+    pg2 = r["state"]["progress"]
+    assert pg2["resolved"] >= 1 and pg2["resolve_rate"] > 0

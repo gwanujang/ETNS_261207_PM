@@ -250,7 +250,9 @@ CREATE TABLE IF NOT EXISTS documents (
     uploaded_by TEXT,
     uploaded_at TEXT NOT NULL,
     deleted_at TEXT,          -- 관리자 삭제(소프트 삭제): 목록·재검수에서 빠지고 기록은 남는다
-    deleted_by TEXT
+    deleted_by TEXT,
+    closed_at TEXT,   -- v2.2 P5 마감: 기준 변경 재검수가 결과를 덮어쓰지 않고 '정정 검토 대상' 이슈를 만든다
+    closed_by TEXT
 );
 
 CREATE TABLE IF NOT EXISTS inspection_runs (
@@ -438,6 +440,7 @@ CREATE TABLE IF NOT EXISTS issues (
     sheet_key TEXT NOT NULL,
     cell TEXT,
     emp_masked TEXT,
+    emp_hash TEXT,            -- 직원 묶음용(사번 HMAC). 같은 직원의 보완 요청을 하나로 합친다
     verdict TEXT NOT NULL,
     owner TEXT NOT NULL,
     owner_overridden INTEGER NOT NULL DEFAULT 0,
@@ -468,3 +471,37 @@ CREATE TRIGGER IF NOT EXISTS issue_events_no_update BEFORE UPDATE ON issue_event
 BEGIN SELECT RAISE(ABORT, 'issue_events is append-only'); END;
 CREATE TRIGGER IF NOT EXISTS issue_events_no_delete BEFORE DELETE ON issue_events
 BEGIN SELECT RAISE(ABORT, 'issue_events is append-only'); END;
+
+-- 확인·보완 요청(v2.2 P2). 실제 발송은 하지 않는다: 직접 전달 기록(manual) 또는 ESRM 모의 기록(esrm_mock).
+CREATE TABLE IF NOT EXISTS requests (
+    id INTEGER PRIMARY KEY,
+    document_id INTEGER NOT NULL REFERENCES documents(id),
+    request_no TEXT,
+    target TEXT NOT NULL CHECK (target IN ('employee','client')),
+    recipient_label TEXT,
+    channel TEXT NOT NULL CHECK (channel IN ('manual','esrm_mock')),
+    body TEXT NOT NULL,
+    due_date TEXT,
+    status TEXT NOT NULL CHECK (status IN ('sent','replied','closed','cancelled')),
+    created_by TEXT,
+    created_at TEXT NOT NULL,
+    reply_text TEXT,
+    replied_at TEXT,
+    replied_by TEXT,
+    closed_at TEXT
+);
+CREATE INDEX IF NOT EXISTS ix_requests_doc ON requests(document_id, status);
+CREATE TABLE IF NOT EXISTS request_issues (
+    request_id INTEGER NOT NULL REFERENCES requests(id),
+    issue_id INTEGER NOT NULL REFERENCES issues(id),
+    PRIMARY KEY (request_id, issue_id)
+);
+
+-- v2.2 P4: 담당자별 고객사 배정(관리자는 전체). 배정이 없는 담당자는 문서를 보지 못한다.
+CREATE TABLE IF NOT EXISTS user_clients (
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    client_code TEXT NOT NULL,
+    granted_by TEXT,
+    granted_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, client_code)
+);

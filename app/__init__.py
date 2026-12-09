@@ -57,7 +57,8 @@ def create_app(test_config: dict = None) -> Flask:
                 "unread_count": notify.unread_count(conn, user) if user else 0, "REASON_LABEL": REASON_LABEL,
                 "fmt_value": fmt_value, "app_settings": settings_service.get_all(conn),
                 "today": settings_service.today(conn).isoformat(), "is_demo_site": bool(os.environ.get("VERCEL")),
-                "todo": todo.build(conn, user) if user else {"urgent": [], "next": [], "count": 0}}
+                "todo": todo.build(conn, user) if user else {"urgent": [], "next": [], "count": 0},
+                "law_toasts": notify.toasts(conn, user)}
 
     @app.template_filter("won")
     def _won(v):
@@ -91,7 +92,7 @@ def create_app(test_config: dict = None) -> Flask:
     def too_large(_e):
         return f"파일이 너무 큽니다(최대 {MAX_UPLOAD_BYTES // 1024 // 1024}MB).", 413
 
-    if app.config.get("START_SCHEDULER"):
-        from app import scheduler
-        scheduler.start(app.config["DB_PATH"])
+    if app.config.get("START_SCHEDULER"):      # 로컬 run.py 전용. 운영(Vercel)은 vercel.json의 Cron이 부른다
+        from app.services import monitor
+        monitor.start_local(app.config["DB_PATH"])
     return app
