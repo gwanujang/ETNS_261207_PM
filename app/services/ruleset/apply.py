@@ -13,7 +13,7 @@ def finalize(conn, version_id, accepted, actor, proposal_id=None, method="propos
         conn.execute("UPDATE rule_set_versions SET status='blocked' WHERE id=?", (version_id,))
         notify.send(conn, "regression_failed", f"회귀 테스트 실패 - {v['label']} 반영 차단",
                     f"실패 {run['failed']}건 / 전체 {run['total']}건. 기대 결과 갱신이 의도된 변경이면 변경안에서 표시 후 다시 승인하세요.",
-                    link=f"/proposals/{proposal_id}" if proposal_id else f"/rulesets/{v['tax_year']}", target_role="admin")
+                    link=f"/proposals/{proposal_id}" if proposal_id else f"/rulesets/{v['tax_year']}", target_role="all")
         audit.log(conn, actor, "RULESET_BLOCKED", "rule_set_version", v["label"], {"regression_run": run["id"]})
         return {"status": "blocked", "version_id": version_id, "regression": run}
     prev_id, changed = versions.activate(conn, version_id, actor)

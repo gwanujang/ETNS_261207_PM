@@ -143,3 +143,27 @@ def test_certain_change_is_auto_applied_by_default(operator, conn):
         assert n and n["target_role"] == "all"
     else:                                                              # 회귀 차이가 나면 자동 반영하지 않고 확인 필요로 남는다
         assert p["status"] in ("draft", "blocked")
+
+
+def test_blocked_notice_goes_away_when_proposal_is_settled(admin, operator, conn):
+    """회귀 실패로 막힌 변경안: '반영 대기'로 보이고, 반려(또는 반영)하면 차단 알림·항목이 모두 사라진다."""
+    from app.services import admin_home, todo
+    _collect_confirm(conn, admin)                                         # 자동 반영 끔 → 변경안 초안
+    item = _demo_item(conn)
+    p = conn.execute("SELECT * FROM rule_change_proposals WHERE item_id=? ORDER BY id DESC", (item["id"],)).fetchone()
+    diff = json.loads(p["diff"])
+    for d in diff:
+        d["checked"] = True
+    conn.execute("UPDATE rule_change_proposals SET diff=? WHERE id=?", (json.dumps(diff, ensure_ascii=False), p["id"]))
+    r = proposals.approve(conn, p["id"], "담당자")                         # 의도된 변경 표시 없이 → 회귀 차단
+    conn.commit()
+    assert r["status"] == "blocked"
+    op = dict(conn.execute("SELECT * FROM users WHERE username='operator'").fetchone())
+    titles = [s["title"] for s in admin_home.standards(conn)]
+    assert any(t.startswith("반영 대기") for t in titles) and not any(t.startswith("기준 반영 차단") for t in titles)
+    assert any("회귀 테스트 실패" in x["title"] for x in todo.build(conn, op)["urgent"])   # 담당자에게도 보임
+    proposals.reject(conn, p["id"], "담당자", "다시 시작")
+    conn.commit()
+    assert not any("변경안" in s["title"] or "반영" in s["title"] for s in admin_home.standards(conn))
+    assert not any("회귀 테스트 실패" in x["title"] for x in todo.build(conn, op)["urgent"])
+    assert "지난번 이후 바뀐 것" in operator.get("/work").data.decode()       # 수집된 새 소식은 첫 화면 맨 위에

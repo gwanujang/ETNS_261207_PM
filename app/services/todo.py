@@ -1,9 +1,19 @@
 """할 일 서랍(헤더 [할 일 N]): 긴급 건과 이어서 할 일을 한곳에 모은다. 판정 없이 DB 상태만 읽는다."""
+import re
+
 from app.db import rows
 from app.services import notify
 from app.services.ruleset import versions
 
 URGENT_KINDS = ("auto_applied", "reinspect_diff", "regression_failed")
+
+
+def _still_blocked(conn, n):
+    m = re.match(r"/proposals/(\d+)", n["link"] or "")
+    if not m:
+        return False
+    p = conn.execute("SELECT status FROM rule_change_proposals WHERE id=?", (int(m.group(1)),)).fetchone()
+    return bool(p) and p["status"] == "blocked"
 
 
 def build(conn, user):
@@ -13,15 +23,16 @@ def build(conn, user):
     admin = user["role"] == "admin"
     urgent, nxt = [], []
     if admin:
-        replaced = versions.replaced_blocked_ids(conn)
-        for v in rows(conn, "SELECT * FROM rule_set_versions WHERE status='blocked' ORDER BY id DESC"):
-            if v["id"] not in replaced:
+        for v in versions.open_blocked(conn):
+            if True:
                 urgent.append({"title": f"기준 반영 차단: {v['label']}", "sub": "회귀 테스트 실패로 반영되지 않았습니다",
                                "link": f"/rulesets/{v['tax_year']}"})
         failed = conn.execute("SELECT COUNT(*) FROM esrm_outbox WHERE status='failed'").fetchone()[0]
         if failed:
             urgent.append({"title": f"ESRM 전송 실패 {failed}건", "sub": "내 문서에서 재전송", "link": "/documents"})
     for n in notify.list_for(conn, user, unread_only=True, limit=50):
+        if n["kind"] == "regression_failed" and not _still_blocked(conn, n):
+            continue                                          # 변경안이 반영·반려로 끝났으면 더 볼 필요 없음
         if n["kind"] in URGENT_KINDS:
             urgent.append({"title": n["title"], "sub": (n["body"] or "")[:80], "link": n["link"] or "/notifications",
                            "nid": n["id"]})

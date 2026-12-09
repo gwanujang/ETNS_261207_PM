@@ -38,16 +38,19 @@ def standards(conn):
     out = []
     for p in rows(conn, "SELECT p.id, p.status, a.title FROM rule_change_proposals p LEFT JOIN amendment_items a ON a.id=p.item_id "
                         "WHERE p.status IN ('draft','blocked') ORDER BY p.id DESC"):
-        out.append({"title": f"변경안 #{p['id']} {'승인 대기' if p['status'] == 'draft' else '차단됨'}", "sub": p["title"] or "",
-                    "link": f"/proposals/{p['id']}"})
+        if p["status"] == "blocked":
+            out.append({"title": f"반영 대기: {p['title'] or '변경안 #' + str(p['id'])}",
+                        "sub": "회귀 테스트에서 결과가 바뀐 케이스가 있습니다. 이번 개정 때문인지 확인하고 승인하세요.",
+                        "link": f"/proposals/{p['id']}"})
+        else:
+            out.append({"title": f"변경안 확인: {p['title'] or '변경안 #' + str(p['id'])}", "sub": "제안 값을 확인하고 승인하세요.",
+                        "link": f"/proposals/{p['id']}"})
     for a in rows(conn, "SELECT id, title, hold_reason FROM amendment_items WHERE hold_reason IS NOT NULL AND hold_reason<>'' "
                         "AND stage<>'closed' ORDER BY updated_at DESC"):
         out.append({"title": f"개정 확인 필요: {a['title']}", "sub": a["hold_reason"][:80], "link": f"/amendments/{a['id']}"})
-    replaced = versions.replaced_blocked_ids(conn)
-    for v in rows(conn, "SELECT * FROM rule_set_versions WHERE status='blocked' ORDER BY id DESC"):
-        if v["id"] not in replaced:
-            out.append({"title": f"기준 반영 차단: {v['label']}", "sub": "회귀 테스트 실패로 반영되지 않았습니다",
-                        "link": f"/rulesets/{v['tax_year']}"})
+    for v in versions.open_blocked(conn):
+        out.append({"title": f"기준 반영 차단: {v['label']}", "sub": "회귀 테스트 실패로 반영되지 않았습니다",
+                    "link": f"/rulesets/{v['tax_year']}"})
     return out
 
 

@@ -144,8 +144,16 @@ def diff(conn, a_id, b_id):
 
 
 def replaced_blocked_ids(conn):
-    """차단됐지만 같은 변경안을 다시 승인해 다른 버전으로 대체된 버전(더 이상 조치할 필요 없음)."""
+    """차단됐지만 더 이상 조치할 필요 없는 버전: 같은 변경안을 다시 승인해 다른 버전으로 대체됐거나,
+    변경안이 반영·반려로 끝난 경우."""
     return {r["id"] for r in conn.execute(
         "SELECT v.id FROM rule_set_versions v JOIN rule_change_proposals p ON p.id=v.origin_ref "
-        "WHERE v.status='blocked' AND v.origin IN ('proposal','auto_apply') AND p.result_version_id IS NOT NULL "
-        "AND p.result_version_id<>v.id")}
+        "WHERE v.status='blocked' AND v.origin IN ('proposal','auto_apply') AND "
+        "((p.result_version_id IS NOT NULL AND p.result_version_id<>v.id) OR p.status IN ('applied','rejected'))")}
+
+
+def open_blocked(conn):
+    """조치가 필요한 차단 버전 중 변경안에서 처리하지 않는 것(롤백·수동 등). 변경안으로 만든 차단은 변경안 항목 하나로 보인다."""
+    done = replaced_blocked_ids(conn)
+    return [v for v in rows(conn, "SELECT * FROM rule_set_versions WHERE status='blocked' ORDER BY id DESC")
+            if v["id"] not in done and v["origin"] not in ("proposal", "auto_apply")]

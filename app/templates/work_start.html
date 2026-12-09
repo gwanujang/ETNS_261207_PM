@@ -53,6 +53,12 @@
   .rs-row.first .rs-rank { background: var(--brand) !important; color: #fff !important; width: 40px; height: 40px; font-size: 18px; }
   .rs-row.first .nm { font-size: 16px; }
   .rs-act .btn { pointer-events: none; }
+  .whats-new { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0 0 12px; padding: 10px 14px; border-radius: 12px;
+               background: #fff; border: 1px solid #f3c9b4; font-size: 13.5px; }
+  .wn-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--err, #d92d20); box-shadow: 0 0 0 4px #fde8e8; }
+  .wn-list { display: flex; flex-wrap: wrap; gap: 6px 14px; flex: 1; color: #374151; }
+  .wn-tag { display: inline-block; font-size: 11px; font-weight: 800; padding: 1px 7px; border-radius: 9px; background: #fff0e8; color: #d4520f; margin-right: 4px; }
+  .wn-tag.ok { background: #e6f4ea; color: #1e7b3a; }
   /* 기준 확인 배너(std-alert) */
   .std-alert { display: grid; grid-template-columns: 56px 1fr; gap: 16px; margin: 0 0 22px; padding: 20px 22px; border-radius: 18px; color: #fff;
                background: linear-gradient(120deg, #1d2452 0%, #2b2f7a 45%, #ff6a2b 140%); box-shadow: 0 12px 30px rgba(29,36,82,.25); }
@@ -183,6 +189,14 @@
   <p class="muted" style="margin:0">엑셀을 올리거나 화면에서 입력하면, 오른쪽에 틀린 곳·이유·고칠 값이 바로 나옵니다. 기준은 뒤에서 최신 상태로 유지됩니다.</p>
 </div>
 
+{% set news = (auto_new['items'] or []) + (law_toasts['items'] or []) %}
+{% if news %}
+<div class="whats-new" role="status">
+  <span class="wn-dot" aria-hidden="true"></span><b>지난번 이후 바뀐 것 {{ news|length }}건</b>
+  <span class="wn-list">{% for n in news[:3] %}<span class="wn-item">{% if n.kind == 'auto_applied' %}<span class="wn-tag ok">자동 반영</span>{% else %}<span class="wn-tag">{{ STAGE_LABEL.get(n.to_stage, n.to_stage) }}</span>{% endif %}{{ (n.title.split('] ', 1)[-1])[:46] }}</span>{% endfor %}</span>
+  <button type="button" class="btn small" onclick="document.getElementById('dockBtn').click(); document.querySelector('[data-tab=rules]').click();">자세히 보기 →</button>
+</div>
+{% endif %}
 {% if home and home.standards %}
 <section class="std-alert" role="alert" aria-labelledby="std-title">
   <div class="std-ic" aria-hidden="true">⚖</div>
