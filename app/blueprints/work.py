@@ -48,8 +48,16 @@ def upload():
         flash("엑셀 파일을 선택하세요.", "error")
         return redirect(url_for("work.start"))
     access.check_request(conn, g.user, request.form.get("request_no", ""))
+    data = f.read()
+    same = documents.find_same_file(conn, request.form.get("request_no", ""), request.form.get("tax_year"), data)
+    if same:   # 같은 요청에 똑같은 파일 → 새 작업본을 만들지 않고 기존 문서를 이어서 연다
+        audit.log(conn, actor(), "FILE_UPLOAD_SAME", "document", same["id"],
+                  {"request_no": same["esrm_request_no"], "file_name": f.filename[:120]}, commit=True)
+        flash(f"같은 파일이 이미 올라와 있어 기존 작업본(문서 #{same['id']})을 이어서 엽니다. "
+              "내용을 고친 파일이면 수정한 엑셀을 올려 주세요.", "ok")
+        return redirect(url_for("work.doc", doc_id=same["id"]))
     try:
-        doc = documents.save_upload(conn, f.filename, f.read(), request.form.get("request_no", ""),
+        doc = documents.save_upload(conn, f.filename, data, request.form.get("request_no", ""),
                                     int(request.form.get("tax_year", 0)), actor())
         engine.run_inspection(conn, doc["id"], actor())
         if settings_service.get(conn, "fix_mode") == "auto":

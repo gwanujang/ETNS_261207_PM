@@ -14,6 +14,17 @@ class UploadError(Exception):
     pass
 
 
+def find_same_file(conn, request_no, tax_year, data: bytes):
+    """같은 ESRM 요청·귀속연도에 내용까지 똑같은 파일(sha256)이 이미 올라와 있으면 그 문서(삭제된 것 제외, 가장 최근).
+    같은 파일을 다시 올려 작업본이 중복으로 생기지 않게 화면 업로드에서 쓴다. 내용이 다르면 None(새 문서로 받음)."""
+    try:
+        ty = int(tax_year)
+    except (TypeError, ValueError):
+        return None
+    return one(conn, "SELECT * FROM documents WHERE esrm_request_no=? AND tax_year=? AND sha256=? AND deleted_at IS NULL "
+                     "ORDER BY id DESC LIMIT 1", (request_no, ty, hashlib.sha256(data).hexdigest()))
+
+
 def save_upload(conn, filename, data: bytes, request_no, tax_year, actor):
     if not filename or Path(filename).suffix.lower() != ".xlsx":
         raise UploadError("xlsx 파일만 올릴 수 있습니다")

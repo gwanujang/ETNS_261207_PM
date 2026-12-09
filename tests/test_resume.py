@@ -80,14 +80,32 @@ def test_review_with_everything_else_done_says_existing_review_complete(operator
     assert "기존 검수 완료" in text and "변경 기준 재검토 1건" in text
 
 
-def test_same_file_and_request_rows_open_their_own_document(operator, conn, sample_xlsx):
+def test_same_file_reupload_reopens_existing_document(operator, conn, sample_xlsx):
     a = _upload(operator, conn, sample_xlsx)
-    b = _upload(operator, conn, sample_xlsx)
+    n_docs = conn.execute("SELECT COUNT(*) FROM documents").fetchone()[0]
+    again = _upload(operator, conn, sample_xlsx)            # 같은 요청·귀속연도에 똑같은 파일
+    assert again == a                                         # 새 작업본 없이 기존 문서로
+    assert conn.execute("SELECT COUNT(*) FROM documents").fetchone()[0] == n_docs
+    assert conn.execute("SELECT 1 FROM audit_logs WHERE action='FILE_UPLOAD_SAME' AND target_id=?", (str(a),)).fetchone()
+    assert "이어서 엽니다" in operator.get(f"/work/{a}").data.decode()
+
+
+def test_changed_file_or_existing_duplicates_keep_their_own_rows(operator, conn, sample_xlsx):
+    from app.services import documents
+    a = _upload(operator, conn, sample_xlsx)
+    d = _doc(conn, a)
+    # 이미 있던 중복 작업본(같은 파일명·요청번호)은 각자 자기 문서로 열린다
+    b = documents.save_upload(conn, d["original_name"], sample_xlsx[d["original_name"]].read_bytes(),
+                              d["esrm_request_no"], 2026, "test")["id"]
+    conn.commit()
     html = operator.get("/work").data.decode()
     la, _ = _row(html, a)
     lb, _ = _row(html, b)
-    assert la.startswith(f"/work/{a}") and lb.startswith(f"/work/{b}") and la != lb
+    assert la.split("?")[0] == f"/work/{a}" and lb.split("?")[0] == f"/work/{b}"
     assert operator.get(lb).status_code == 200
+    # 내용이 다른 파일은 새 작업본
+    other = _upload(operator, conn, sample_xlsx, name="연말정산_C001_2026_추가.xlsx")
+    assert other not in (a, b)
 
 
 def test_before_legacy_and_clean_are_distinguished(operator, conn, sample_xlsx):
