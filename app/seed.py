@@ -52,9 +52,9 @@ def seed_users(conn):
 def seed_esrm(conn):
     for r in _load("esrm_mock_requests.json")["requests"]:
         conn.execute("INSERT OR IGNORE INTO esrm_mock_requests(request_no, client_code, client_name, request_type, requested_at, "
-                     "requester, assignee, status, due_date) VALUES (?,?,?,?,?,?,?,?,?)",
+                     "requester, assignee, status, due_date, tax_year) VALUES (?,?,?,?,?,?,?,?,?,?)",
                      (r["request_no"], r["client_code"], r["client_name"], r["request_type"], r["requested_at"],
-                      r["requester"], r["assignee"], r["status"], r["due_date"]))
+                      r["requester"], r["assignee"], r["status"], r["due_date"], r.get("tax_year")))
     conn.execute("INSERT OR IGNORE INTO esrm_mock_requests(request_no, client_code, client_name, request_type, requested_at, status) "
                  "VALUES ('SYS-RULE','SYSTEM','시스템(기준 반영)','기준 DB 반영', ?, '상시')", (now_str(),))
 

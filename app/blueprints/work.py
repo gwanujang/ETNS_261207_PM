@@ -26,7 +26,7 @@ def _doc_or_404(conn, doc_id):
 
 def _requests(conn):
     reqs = [r for r in esrm_service.adapter(conn).list_requests(conn) if r["request_no"] != esrm_service.SYSTEM_REQUEST_NO]
-    return access.filter_requests(conn, g.user, reqs)
+    return documents.workable_requests(conn, access.filter_requests(conn, g.user, reqs))
 
 
 # ── 화면 ─────────────────────────────────────────────────
@@ -47,13 +47,18 @@ def upload():
     if not f or not f.filename:
         flash("엑셀 파일을 선택하세요.", "error")
         return redirect(url_for("work.start"))
-    access.check_request(conn, g.user, request.form.get("request_no", ""))
+    request_no = request.form.get("request_no", "")
+    access.check_request(conn, g.user, request_no)
     data = f.read()
-    # 요청 1건 = 문서 1개: 이미 문서가 있으면 새 문서를 만들지 않고 그 문서의 새 판으로 넣는다
-    existing = documents.document_for_request(conn, request.form.get("request_no", ""), request.form.get("tax_year"))
+    try:
+        req, tax_year, existing = documents.request_target(conn, request_no)
+    except documents.UploadError as e:
+        flash(str(e), "error")
+        return redirect(url_for("work.start"))
+    # 고객사·귀속연도 1건 = 문서 1개: 이미 문서가 있으면(재검수 포함) 그 문서의 새 판으로 넣는다
     if existing:
         try:
-            r = documents.add_version(conn, existing, f.filename, data, actor())
+            r = documents.add_version(conn, existing, f.filename, data, actor(), request_no=request_no)
             if r["status"] == "added":
                 workspace.recheck(conn, existing, actor())
             conn.commit()
@@ -65,15 +70,15 @@ def upload():
             conn.rollback()
             flash(str(e), "error")
             return redirect(url_for("work.doc", doc_id=existing["id"]))
+        where = f"{req.get('client_name') or req['client_code']} {tax_year} 귀속 작업 문서(#{existing['id']})"
         if r["status"] == "same":
-            flash(f"이 요청의 작업 문서(#{existing['id']})와 같은 내용이라 그대로 이어서 엽니다.", "ok")
+            flash(f"{where}와 같은 내용이라 그대로 이어서 엽니다.", "ok")
         else:
-            flash(f"이 요청의 작업 문서(#{existing['id']})에 새 판(v{r['version']})으로 넣고 다시 검사했습니다. "
+            flash(f"{req['request_type']}: {where}에 새 판(v{r['version']})으로 넣고 다시 검사했습니다. "
                   "이전 처리 기록은 그대로 이어집니다.", "ok")
         return redirect(url_for("work.doc", doc_id=existing["id"]))
     try:
-        doc = documents.save_upload(conn, f.filename, data, request.form.get("request_no", ""),
-                                    int(request.form.get("tax_year", 0)), actor())
+        doc = documents.save_upload(conn, f.filename, data, request_no, tax_year, actor())
         engine.run_inspection(conn, doc["id"], actor())
         if settings_service.get(conn, "fix_mode") == "auto":
             workspace.auto_fix(conn, doc)
@@ -92,13 +97,18 @@ def upload():
 @bp.route("/work/new", methods=["POST"])
 def new():
     conn = get_db()
-    access.check_request(conn, g.user, request.form.get("request_no", ""))
-    existing = documents.document_for_request(conn, request.form.get("request_no", ""), request.form.get("tax_year"))
-    if existing:   # 요청 1건 = 문서 1개
-        flash(f"이 요청에는 이미 작업 문서(#{existing['id']})가 있어 그 문서를 엽니다.", "ok")
+    request_no = request.form.get("request_no", "")
+    access.check_request(conn, g.user, request_no)
+    try:
+        req, tax_year, existing = documents.request_target(conn, request_no)
+    except documents.UploadError as e:
+        flash(str(e), "error")
+        return redirect(url_for("work.start"))
+    if existing:   # 고객사·귀속연도 1건 = 문서 1개
+        flash(f"{req.get('client_name') or req['client_code']} {tax_year} 귀속은 이미 작업 문서(#{existing['id']})가 있어 그 문서를 엽니다.", "ok")
         return redirect(url_for("work.doc", doc_id=existing["id"]))
     try:
-        doc = workspace.create_blank(conn, request.form.get("request_no", ""), int(request.form.get("tax_year", 0)), actor())
+        doc = workspace.create_blank(conn, request_no, tax_year, actor())
         conn.commit()
     except (documents.UploadError, ValueError) as e:
         conn.rollback()
@@ -112,7 +122,7 @@ def doc(doc_id):
     conn = get_db()
     d = _doc_or_404(conn, doc_id)
     audit.log_view(conn, actor(), "DOCUMENT_VIEW", "document", doc_id, {"client_code": d["client_code"]})
-    req = esrm_service.adapter(conn).get_request(conn, d["esrm_request_no"])
+    req = esrm_service.adapter(conn).get_request(conn, d.get("latest_request_no") or d["esrm_request_no"])
     return render_template("work.html", d=d, req=req, stage_labels=workspace.stages_cfg()["labels"])
 
 

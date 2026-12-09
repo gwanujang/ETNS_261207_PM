@@ -1,4 +1,4 @@
-"""같은 ESRM 요청·귀속연도에 작업 문서가 여러 개 있으면 하나만 남긴다(요청 1건 = 문서 1개).
+"""같은 고객사·귀속연도에 작업 문서가 여러 개 있으면 하나만 남긴다(고객사·귀속연도 1건 = 문서 1개, 요청은 회차).
 
 1) 요청의 고객사와 파일 안 고객사코드가 다른 문서(다른 회사 파일이 잘못 들어감)를 숨긴다.
 2) 남기는 문서: 작업을 가장 많이 한 문서(수정 이력 + 이슈 처리 기록 + 보완 요청 수, 같으면 최근 문서).
@@ -28,11 +28,11 @@ def main():
             print(f"문서 #{b['id']} ({b['request_no']}, 고객사 {b['client_code']}): 파일 안 고객사코드 {', '.join(b['file_clients'])} → 숨김")
         out = documents.dedupe(conn, apply=apply)
         for g in out:
-            print(f"{g['request_no']} · {g['tax_year']} 귀속: 문서 #{g['keep']} 남김, 숨김 {', '.join('#' + str(i) for i in g['removed'])}")
+            print(f"{g['client_code']} · {g['tax_year']} 귀속: 문서 #{g['keep']} 남김, 숨김 {', '.join('#' + str(i) for i in g['removed'])}")
         if apply:
             conn.commit()
         print(("정리 완료" if apply else "미리 보기(바꾸지 않음)") +
-              f": 다른 고객사 파일 {len(bad)}개, 같은 요청 중복 {len(out)}건(숨길 문서 {sum(len(g['removed']) for g in out)}개)")
+              f": 다른 고객사 파일 {len(bad)}개, 같은 고객사·연도 중복 {len(out)}건(숨길 문서 {sum(len(g['removed']) for g in out)}개)")
     finally:
         conn.close()
 

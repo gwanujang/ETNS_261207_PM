@@ -8,7 +8,12 @@ from openpyxl import load_workbook
 
 def _upload(client, conn, sample_xlsx, name="연말정산_C001_2026.xlsx"):
     p = sample_xlsx[name]
-    req = conn.execute("SELECT request_no FROM esrm_mock_requests WHERE client_code='C001' LIMIT 1").fetchone()[0]
+    m = re.search(r"_(C\d{3})_(\d{4})", name)
+    cc, year = (m.group(1), int(m.group(2))) if m else ("C001", 2026)
+    # 파일의 고객사·귀속연도에 맞는, 진행 중인 검수 요청
+    req = conn.execute("SELECT request_no FROM esrm_mock_requests WHERE client_code=? AND tax_year=? AND request_type LIKE '%검수%' "
+                       "AND request_type NOT LIKE '%재검수%' AND status NOT IN ('완료','취소') ORDER BY request_no LIMIT 1",
+                       (cc, year)).fetchone()[0]
     r = client.post("/work/upload", data={"_csrf": client.tok, "request_no": req, "tax_year": "2026",
                                           "file": (io.BytesIO(p.read_bytes()), p.name)}, content_type="multipart/form-data")
     assert r.status_code == 302, r.data.decode()[:500]

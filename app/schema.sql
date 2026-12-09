@@ -252,7 +252,8 @@ CREATE TABLE IF NOT EXISTS documents (
     deleted_at TEXT,          -- 관리자 삭제(소프트 삭제): 목록·재검수에서 빠지고 기록은 남는다
     deleted_by TEXT,
     closed_at TEXT,   -- v2.2 P5 마감: 기준 변경 재검수가 결과를 덮어쓰지 않고 '정정 검토 대상' 이슈를 만든다
-    closed_by TEXT
+    closed_by TEXT,
+    latest_request_no TEXT   -- 마지막으로 새 판을 넣은 ESRM 요청(재검수 등). 문서는 고객사·귀속연도마다 하나, 요청은 회차
 );
 
 CREATE TABLE IF NOT EXISTS inspection_runs (
@@ -368,7 +369,8 @@ CREATE TABLE IF NOT EXISTS esrm_mock_requests (
     requester TEXT,
     assignee TEXT,
     status TEXT NOT NULL,
-    due_date TEXT
+    due_date TEXT,
+    tax_year INTEGER   -- 귀속연도(없으면 접수일로 추정)
 );
 
 CREATE TABLE IF NOT EXISTS esrm_mock_events (

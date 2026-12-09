@@ -65,9 +65,8 @@
     <form method="post" action="{{ url_for('work.upload') }}" enctype="multipart/form-data">{{ m.csrf() }}
       <select name="request_no" required aria-label="ESRM 요청">
         <option value="">ESRM 요청 선택</option>
-        {% for r in reqs %}<option value="{{ r.request_no }}">{{ r.request_no }} · {{ r.client_name }} · {{ r.request_type }}</option>{% endfor %}
+        {% for r in reqs %}<option value="{{ r.request_no }}">{{ r.request_no }} · {{ r.client_name }} · {{ r.tax_year }} 귀속 {{ r.request_type }}</option>{% endfor %}
       </select>
-      <select name="tax_year" aria-label="귀속연도">{% for y in years %}<option value="{{ y }}">{{ y }} 귀속</option>{% endfor %}</select>
       <input type="file" name="file" accept=".xlsx" required aria-label="엑셀 파일">
       <button class="btn">올리고 검사하기 →</button>
     </form>
@@ -80,9 +79,8 @@
     <form method="post" action="{{ url_for('work.new') }}">{{ m.csrf() }}
       <select name="request_no" required aria-label="ESRM 요청">
         <option value="">ESRM 요청 선택</option>
-        {% for r in reqs %}<option value="{{ r.request_no }}">{{ r.request_no }} · {{ r.client_name }}</option>{% endfor %}
+        {% for r in reqs %}<option value="{{ r.request_no }}">{{ r.request_no }} · {{ r.client_name }} · {{ r.tax_year }} 귀속 {{ r.request_type }}</option>{% endfor %}
       </select>
-      <select name="tax_year" aria-label="귀속연도">{% for y in years %}<option value="{{ y }}">{{ y }} 귀속</option>{% endfor %}</select>
       <button class="btn primary">빈 양식 열기 →</button>
     </form>
   </div>
@@ -99,7 +97,7 @@
     <div>
       <div class="rs-why"><span class="badge {{ {'overdue':'err','replied':'warn','review':'warn','admin':'info'}.get(t.key, '') }}">{{ t.label }}</span> <b>{{ t.detail }}</b>
         {% for r in d.reasons[1:] %}<span class="small muted"> · {{ r.label }} {{ r.count if r.count }}</span>{% endfor %}</div>
-      <div class="nm">{{ d.client_name or d.client_code }} · {{ d.tax_year }}년 <b class="rtype">{{ d.request_type or "연말정산" }}</b> <span class="small muted" style="font-weight:400">/ {{ d.esrm_request_no }}</span></div>
+      <div class="nm">{{ d.client_name or d.client_code }} · {{ d.tax_year }}년 <b class="rtype">{{ d.request_type or "연말정산" }}</b> <span class="small muted" style="font-weight:400">/ {{ d.cur_request_no }}</span></div>
       <div class="sub">{{ d.original_name }} · 문서 #{{ d.id }} · 마지막 작업 {{ p.last_worked[:16] }}{% if p.closed %} · <span class="badge">마감</span>{% endif %}</div>
     </div>
     <div class="rs-mid">

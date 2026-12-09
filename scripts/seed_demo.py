@@ -223,14 +223,7 @@ def main():
     for when in ("2026-11-21 09:00", "2026-11-25 09:00", "2026-11-26 09:00"):
         at(conn, when)
         collect(conn)
-    at(conn, "2026-11-26 13:30")
-    run3 = upload(conn, "연말정산_C001_2026_추가.xlsx", "SR-2026-000102")
-    at(conn, "2026-11-26 14:05")
-    ids = fixable(conn, run3["id"], 2, grades=("high",))
-    if ids:
-        fixer.apply_fixes(conn, run3["id"], ids, "confirm", OPERATOR)
-        conn.commit()
-        print(f"확인 후 수정 {len(ids)}건")
+    # (재검수는 검수 문서를 마감한 뒤에만 받는다: 다라물산은 12-08 마감 → 12-09 재검수 요청 SR-2026-000104 접수 상태)
 
     for when in ("2026-12-03 09:00", "2026-12-06 09:00"):
         at(conn, when)

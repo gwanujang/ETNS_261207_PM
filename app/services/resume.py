@@ -130,8 +130,8 @@ def urgent(conn, user, limit=5):
     from app.services import settings_service
     today = settings_service.today(conn).isoformat()
     scope, sargs = access.scope_sql(conn, user)
-    docs = rows(conn, "SELECT d.*, r.client_name, r.request_type FROM documents d "
-                      "LEFT JOIN esrm_mock_requests r ON r.request_no=d.esrm_request_no WHERE d.deleted_at IS NULL" + scope, sargs)
+    docs = rows(conn, "SELECT d.*, r.client_name, r.request_type, COALESCE(d.latest_request_no, d.esrm_request_no) AS cur_request_no "
+                      "FROM documents d LEFT JOIN esrm_mock_requests r ON r.request_no=COALESCE(d.latest_request_no, d.esrm_request_no) WHERE d.deleted_at IS NULL" + scope, sargs)
     out = []
     for d in docs:
         d = dict(d)
