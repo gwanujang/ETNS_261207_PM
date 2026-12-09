@@ -28,7 +28,7 @@ def test_bulk_fix_only_safe_findings(operator, conn, sample_xlsx):
     assert not bad["ok"] and "없습니다" in bad["error"]
 
 
-def test_open_issues_page_tabs_and_overdue(operator, admin, conn, sample_xlsx):
+def test_old_issues_page_redirects_and_todo_ranks_reasons(operator, admin, conn, sample_xlsx):
     doc_id = _upload(operator, conn, sample_xlsx)
     st = _state(operator, doc_id)
     emp = next(f for f in st["findings"] if f["issue"]["owner"] == "employee")
@@ -36,29 +36,20 @@ def test_open_issues_page_tabs_and_overdue(operator, admin, conn, sample_xlsx):
                                                         "due_date": "2020-01-31", "channel": "manual"})
     assert r["ok"]
     pg = r["state"]["progress"]
-    assert pg["queues"]["employee_wait"] == 1 and pg["queues"]["overdue"] == 1
-    html = operator.get("/issues").data.decode()
-    assert "미해결·요청" in html and "담당자 처리" in html and "작업 화면에서 열기" in html
-    html = operator.get("/issues?tab=overdue").data.decode()
-    assert "기한 2020-01-31" in html and f"issue={emp['issue']['id']}" in html
-    html = operator.get("/issues?tab=requests").data.decode()
-    assert r["request_no"] in html and "회신 대기" in html
-    assert operator.get("/issues?tab=nope").status_code == 200
-    # 할 일 서랍: 기한 지난 요청은 긴급
+    assert pg["queues"]["employee_wait"] == 1 and pg["queues"]["overdue"] == 1     # 작업 화면 필터는 그대로
+    assert operator.get("/issues?tab=overdue").headers["Location"].endswith("/work")
+    assert "미해결·요청" not in operator.get("/work").data.decode()
     from app.services import todo
     u = {"role": "operator", "id": 2, "username": "operator", "display_name": "담당자"}
     t = todo.build(conn, u)
-    assert any("기한 지난 요청" in x["title"] for x in t["urgent"])
-    # 회신 후에는 '회신 반영 필요'
+    assert any(x["title"].startswith("1. 회신 기한 지남") and x["link"] == f"/work/{doc_id}?filter=overdue" for x in t["next"])
     rid = r["state"]["requests"][0]["id"]
     _api(operator, f"/api/docs/{doc_id}/requests/{rid}/reply", {"text": "자료 받음"})
-    assert any("회신 반영 필요" in x["title"] for x in todo.build(conn, u)["next"])
-    # 관리자 검토 요청은 관리자 할 일에
+    assert any(x["title"].startswith("1. 회신 도착") for x in todo.build(conn, u)["next"])
     calc = next(f for f in st["findings"] if f["issue"]["owner"] == "operator")
     _api(operator, f"/api/docs/{doc_id}/issues/{calc['issue']['id']}/status", {"status": "admin_review", "note": "판단 필요"})
-    adm = {"role": "admin", "id": 1, "username": "admin", "display_name": "관리자"}
-    assert any("관리자 검토 요청" in x["title"] for x in todo.build(conn, adm)["next"])
-    assert "관리자 검토" in admin.get("/issues?tab=admin").data.decode()
+    # 관리자 검토는 관리자 첫 화면의 그 문서 행에 이유로 보인다(더 급한 '회신 도착' 다음)
+    assert "관리자 검토 요청" in admin.get("/work").data.decode()
 
 
 def test_documents_list_shows_resolution(operator, conn, sample_xlsx):

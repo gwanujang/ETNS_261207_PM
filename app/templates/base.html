@@ -15,7 +15,6 @@
   <nav>
     <a href="{{ url_for('work.start') }}" class="{{ 'active' if ep in ('work.start', 'work.doc') }}">작업</a>
     <a href="{{ url_for('work.my_documents') }}" class="{{ 'active' if ep == 'work.my_documents' }}">내 문서</a>
-    <a href="{{ url_for('work.open_issues') }}" class="{{ 'active' if ep == 'work.open_issues' }}">미해결·요청</a>
     <a href="{{ url_for('work.news') }}" class="{{ 'active' if ep == 'work.news' or ep.startswith('amendments') }}">기준 변경 소식</a>
     {% if current_user.role == 'admin' %}
     {% set admin_eps = ('proposals', 'rules', 'main.settings', 'main.audit', 'main.user', 'replay') %}

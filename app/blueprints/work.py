@@ -207,53 +207,10 @@ def my_documents():
                            outbox=outbox)
 
 
-# 미해결·요청: 모든 문서의 남은 오류와 요청을 처리 주체별로 모아 본다(작업 화면을 한 번 이상 연 문서만 집계)
-ISSUE_TABS = {
-    "operator": ("담당자 처리", "i.owner IN ('operator','system') AND i.status IN ('open','in_review')"),
-    "employee_todo": ("임직원 요청 필요", "i.owner='employee' AND i.status IN ('open','in_review')"),
-    "employee_wait": ("임직원 회신 대기", "i.owner='employee' AND i.status='waiting'"),
-    "client_todo": ("고객사 요청 필요", "i.owner='client' AND i.status IN ('open','in_review')"),
-    "client_wait": ("고객사 회신 대기", "i.owner='client' AND i.status='waiting'"),
-    "replied": ("회신 접수 · 반영 필요", "i.status='replied'"),
-    "admin": ("관리자 검토", "(i.status='admin_review' OR (i.owner='admin' AND i.status IN ('open','in_review')))"),
-    "overdue": ("기한 지남", "i.status='waiting' AND i.due_date IS NOT NULL AND i.due_date < ?"),
-}
-
-
 @bp.route("/issues")
 def open_issues():
-    conn = get_db()
-    tab = request.args.get("tab") or "operator"
-    if tab not in ISSUE_TABS and tab != "requests":
-        tab = "operator"
-    today = settings_service.today(conn).isoformat()
-    scope, sargs = access.scope_sql(conn, g.user)
-    base = ("FROM issues i JOIN documents d ON d.id=i.document_id "
-            "LEFT JOIN esrm_mock_requests m ON m.request_no=d.esrm_request_no WHERE d.deleted_at IS NULL" + scope)
-    counts = {}
-    for k, (_label, cond) in ISSUE_TABS.items():
-        counts[k] = conn.execute(f"SELECT COUNT(*) {base} AND {cond}", [*sargs, *([today] if "?" in cond else [])]).fetchone()[0]
-    counts["requests"] = conn.execute("SELECT COUNT(*) FROM requests r JOIN documents d ON d.id=r.document_id "
-                                      "WHERE d.deleted_at IS NULL AND r.status IN ('sent','replied')" + scope, sargs).fetchone()[0]
-    items, reqs = [], []
-    if tab == "requests":
-        reqs = rows(conn, "SELECT r.*, d.original_name, d.client_code, d.tax_year, m.client_name, "
-                          "(SELECT COUNT(*) FROM request_issues ri WHERE ri.request_id=r.id) AS n "
-                          "FROM requests r JOIN documents d ON d.id=r.document_id "
-                          "LEFT JOIN esrm_mock_requests m ON m.request_no=d.esrm_request_no WHERE d.deleted_at IS NULL" + scope +
-                          " ORDER BY CASE WHEN r.status IN ('sent','replied') THEN 0 ELSE 1 END, r.due_date, r.id DESC LIMIT 300", sargs)
-    else:
-        cond = ISSUE_TABS[tab][1]
-        items = rows(conn, "SELECT i.*, d.original_name, d.client_code, d.tax_year, d.esrm_request_no, m.client_name, "
-                           "ru.name AS rule_name, "
-                           "(SELECT r.request_no FROM requests r JOIN request_issues ri ON ri.request_id=r.id "
-                           " WHERE ri.issue_id=i.id AND r.status IN ('sent','replied') ORDER BY r.id DESC LIMIT 1) AS request_no "
-                           f"{base.replace('WHERE', 'LEFT JOIN rules ru ON ru.rule_id=i.rule_id WHERE')} AND {cond} "
-                           "ORDER BY i.due_date IS NULL, i.due_date, d.id DESC, i.stage, i.id LIMIT 500",
-                     [*sargs, *([today] if "?" in cond else [])])
-    return render_template("issues.html", tab=tab, tabs=ISSUE_TABS, counts=counts, items=items, reqs=reqs, today=today,
-                           status_labels=issues.STATUS, owner_labels=issues.owner_labels(), verdict_labels=issues.VERDICT,
-                           req_status=followup.REQ_STATUS, req_target=followup.TARGET, req_channel=followup.CHANNEL)
+    """예전 '미해결·요청' 화면: 고객사·연도마다 문서가 하나라 첫 화면 '급한 순서'와 같은 내용이어서 없앴다(옛 링크는 첫 화면으로)."""
+    return redirect(url_for("work.start"))
 
 
 @bp.route("/news")

@@ -35,7 +35,6 @@ def test_unassigned_client_documents_are_invisible(operator, operator2, admin, c
     name = "연말정산_C001_2026.xlsx"
     assert name not in operator2.get("/documents").data.decode()
     assert name not in operator2.get("/work").data.decode()
-    assert name not in operator2.get("/issues").data.decode()
     assert "SR-2026-000101" not in operator2.get("/work").data.decode()       # 업로드할 요청 목록에도 없음
     assert name in operator.get("/documents").data.decode()
     assert name in admin.get("/documents").data.decode()
