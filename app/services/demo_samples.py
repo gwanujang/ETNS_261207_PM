@@ -65,7 +65,7 @@ def plan(conn):
         u = one(conn, "SELECT id FROM users WHERE username=?", (user,))
         if u and not one(conn, "SELECT 1 FROM user_clients WHERE user_id=? AND client_code=?", (u["id"], client)):
             steps.append(("assign", user, client))
-    if not has_doc(conn, "C001", 2026):
+    if not one(conn, "SELECT 1 FROM documents WHERE original_name=?", (DEMO_C001.name,)):   # 예전 C001 문서가 있어도 시연 파일은 넣는다
         steps.append(("c001_2026", "가나상사 2026 검수: 시연 파일 업로드 · 검사(장애인·자녀 공제 대상 포함)", None))
     if not has_doc(conn, "C005", 2026):
         steps.append(("c005", "자차식품 2026 검수: 업로드 · 고객사 확인 요청 · 회신 도착", None))

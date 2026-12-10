@@ -83,3 +83,17 @@ def test_demo_flow(admin, operator, conn):
     assert pv and "자녀" in pv["title"] and pv["count"] == len(pv["items"]) > 0
     assert all(i["preview"] and i["rule_change"] for i in pv["items"])
     assert not any(i.get("rule_change") for i in cs["findings"])      # 예전 카드는 기준 변경으로 표시하지 않는다
+
+
+def test_demo_file_added_even_if_old_c001_doc_exists(admin, conn):
+    """운영처럼 예전 가나상사 2026 문서가 이미 있어도, 시연 샘플 넣기는 장애인·자녀 시연 파일을 넣는다."""
+    from app.services import documents
+    old = (demo_samples.SAMPLE_XLSX_DIR / "연말정산_C001_2026.xlsx")
+    documents.save_upload(conn, old.name, old.read_bytes(), "SR-2026-000101", 2026, "담당자")
+    conn.commit()
+    steps = demo_samples.plan(conn)
+    assert any(k == "c001_2026" for k, *_ in steps)
+    demo_samples.apply(conn, steps)
+    conn.commit()
+    assert conn.execute("SELECT 1 FROM documents WHERE original_name=?", (demo_samples.DEMO_C001.name,)).fetchone()
+    assert not any(k == "c001_2026" for k, *_ in demo_samples.plan(conn))
