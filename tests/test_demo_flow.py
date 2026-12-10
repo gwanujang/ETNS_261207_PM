@@ -97,3 +97,42 @@ def test_demo_file_added_even_if_old_c001_doc_exists(admin, conn):
     conn.commit()
     assert conn.execute("SELECT 1 FROM documents WHERE original_name=?", (demo_samples.DEMO_C001.name,)).fetchone()
     assert not any(k == "c001_2026" for k, *_ in demo_samples.plan(conn))
+
+
+def test_reset_restores_demo_documents(admin, operator, conn):
+    """리허설에서 값을 고치고 사아유통 마감을 풀어도, 시연 초기화 → [지금 확인]이면 처음과 같은 화면이 된다."""
+    from app.services import demo, impact
+    from app.services.fixing import fixer
+    from app.services.ruleset import apply as applier
+    demo_samples.apply(conn, demo_samples.plan(conn))
+    conn.commit()
+    # 운영처럼: 사아유통 마감 뒤에 소득요건 한도가 이미 올라가 있다
+    active = versions.active_version(conn, 2026)
+    vid, _ = versions.create_version(conn, 2026, "manual", active["id"],
+                                     [{"rule_id": "YE-01", "param_key": "dep_income_limit", "value": 1500000}], approved_by="관리자")
+    applier.finalize(conn, vid, [c["case_key"] for c in regression.cases_for(conn, 2026)], "관리자", method="rollback")
+    conn.commit()
+    operator.post("/amendments/collect", data={"_csrf": operator.tok})
+    conn.commit()
+    doc = conn.execute("SELECT * FROM documents WHERE original_name=?", (demo_samples.DEMO_C001.name,)).fetchone()
+    st = workspace.state(conn, dict(doc), "담당자")
+    conn.commit()
+    key = next(f["key"] for f in st["findings"] if f.get("rule_change") and f["suggested"] is not None)
+    workspace.fix(conn, dict(doc), key, "담당자")
+    c4 = dict(conn.execute("SELECT * FROM documents WHERE client_code='C004' AND tax_year=2026").fetchone())
+    impact.reopen_document(conn, c4, "관리자", "리허설", rerun=True)
+    conn.commit()
+
+    done = demo.reset_amendment(conn, "관리자")
+    conn.commit()
+    print("\n초기화", done)
+    assert conn.execute("SELECT closed_at FROM documents WHERE id=?", (c4["id"],)).fetchone()[0]
+    operator.post("/amendments/collect", data={"_csrf": operator.tok})
+    conn.commit()
+    page = operator.get("/work").get_data(as_text=True)
+    assert "자동 반영으로 추가" in page
+    rc = workspace.state(conn, dict(doc), "담당자")["rule_change"]
+    conn.commit()
+    assert rc and "장애인" in rc["title"] and rc["count"] > 0
+    apage = admin.get("/work").get_data(as_text=True)     # 사아유통 담당은 담당자2 → 관리자 화면에서 확인
+    assert "마감 결과가 달라집니다" in apage and "장애인 추가공제 금액 상향'이 자동 반영되어" in apage

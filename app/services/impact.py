@@ -147,7 +147,8 @@ def check_closed(conn, document, prev_run, version, changed_rules, actor):
     diff["employees"] = len({r.text("emp_no") for r in doc.rows("employees") if r.text("emp_no")})
     changed = bool(diff["added"] or diff["removed"] or diff["changed"])
     sig = lambda d: tuple(tuple(sorted((x["rule_id"], x["cell"]) for x in d.get(k) or [])) for k in ("added", "removed", "changed"))
-    last = one(conn, "SELECT diff FROM reinspect_results WHERE document_id=? ORDER BY id DESC LIMIT 1", (document["id"],))
+    last = one(conn, "SELECT diff FROM reinspect_results WHERE document_id=? AND created_at>=? ORDER BY id DESC LIMIT 1",
+               (document["id"], document["closed_at"] or ""))       # 다시 마감했으면 그 뒤 것만 비교
     same = bool(last) and sig(loads(last["diff"], {})) == sig(diff)
     if changed and same:
         # 마감 결과와의 차이가 직전과 같다(이번 기준 변경은 이 문서에 새 영향 없음) → 정정 검토를 새로 만들지 않고 기준 버전만 갱신

@@ -27,6 +27,17 @@ def _last_worked(conn, d):
     return max(ts)
 
 
+def _closed_change(conn, d):
+    """마감 문서의 정정 검토 → {title(원인 개정), auto: False, closed: True}."""
+    from app.services import impact, workspace
+    corr = impact.latest_correction(conn, d["id"])
+    run = one(conn, "SELECT rule_set_version_id FROM inspection_runs WHERE document_id=? ORDER BY id DESC LIMIT 1", (d["id"],))
+    if not corr or not run or not corr["last_version_id"]:
+        return None
+    titles = list(dict.fromkeys(t for t in workspace.rule_causes(conn, run["rule_set_version_id"], corr["last_version_id"]).values() if t))
+    return {"title": " · ".join(titles[:2]) or "마감 후 기준 변경", "auto": False, "closed": True, "label": corr["cell"]}
+
+
 def _review_ids(conn, doc_id, active):
     """변경 기준 재검토 대상 이슈 id."""
     corr = [r["id"] for r in active if r["rule_id"] == issues.CORRECTION_RULE]
@@ -111,7 +122,7 @@ def _reasons(conn, d, p, today, is_admin):
         out.append({"key": "replied", "count": replied, "metric": replied, "detail": f"회신 {replied}건 반영"})
     if p["review"]:
         from app.services.ruleset import versions
-        chg = versions.doc_change(conn, d["id"])
+        chg = _closed_change(conn, d) if d.get("closed_at") else versions.doc_change(conn, d["id"])
         out.append({"key": "review", "count": p["review"], "metric": p["review"], "change": chg,
                     "detail": (f"{chg['title']} 반영 · " if chg else "") + f"재검토 {p['review']}건"})
     if is_admin:

@@ -7,6 +7,7 @@
   1. 시연 개정으로 바뀐 기준 값이 지금 활성 기준에 남아 있으면, 반영 전 값으로 되돌린 새 기준 버전을 만든다(회귀 테스트·재검수 포함)
   2. 반영 전 변경안은 반려
   3. 리허설한 개정 항목·원천 이벤트는 키 뒤에 '-리허설N'을 붙이고 '종료'로 돌려 기록만 남긴다
+  4. 시연 문서도 처음처럼: 가나상사 시연 파일은 원본 값으로(없으면 넣기), 사아유통은 변경 전 기준으로 검사한 뒤 다시 마감
 → 다음에 [지금 확인]을 누르면 같은 가상 개정이 처음처럼 다시 잡힌다.
 """
 from app.db import now_str, one, rows
@@ -32,11 +33,39 @@ def amendment_state(conn):
     return "collected"
 
 
+def reset_documents(conn, actor):
+    """시연 문서를 처음 상태로. → 한 일 목록"""
+    from app.services import demo_samples, documents, impact, workspace
+    from app.services.fixing import fixer
+    from app.services.inspection import engine
+    done = []
+    # 가나상사 시연 파일(장애인·자녀 공제 대상): 리허설 중 고친 값을 원본으로 되돌린다(새 판으로, 이력은 남김)
+    f = demo_samples.DEMO_C001
+    d = one(conn, "SELECT * FROM documents WHERE original_name=? ORDER BY id DESC LIMIT 1", (f.name,))
+    if not d:
+        demo_samples.apply(conn, [("c001_2026", "", None)])
+        done.append("가나상사 2026 시연 파일을 넣음")
+    else:
+        if d["closed_at"]:
+            impact.reopen_document(conn, d, actor, "시연 초기화")
+            d = one(conn, "SELECT * FROM documents WHERE id=?", (d["id"],))
+        r = documents.add_version(conn, d, f.name, f.read_bytes(), actor)
+        if r["status"] == "added":
+            workspace.recheck(conn, d, actor)
+            done.append(f"가나상사 시연 문서 #{d['id']}를 원본 값으로 되돌림({r['version']}판)")
+    # 사아유통: 마감 문서 정정 검토 예시 → 변경 전(2026 첫) 기준으로 검사한 결과로 다시 마감
+    c4 = one(conn, "SELECT * FROM documents WHERE client_code='C004' AND tax_year=2026 ORDER BY id LIMIT 1")
+    first = one(conn, "SELECT * FROM rule_set_versions WHERE tax_year=2026 ORDER BY id LIMIT 1")
+    if c4 and first and not c4["closed_at"]:
+        engine.run_inspection(conn, c4["id"], actor, version_id=first["id"], record_esrm=False)
+        impact.close_document(conn, c4, actor, force=True)
+        done.append(f"사아유통 문서 #{c4['id']}를 변경 전 기준 검사 결과로 다시 마감")
+    return done
+
+
 def reset_amendment(conn, actor):
     """→ 한 일 목록(문장). 이미 처음 상태면 빈 목록."""
     items = [i for i in (one(conn, "SELECT * FROM amendment_items WHERE item_key=?", (k,)) for k in DEMO_ITEMS) if i]
-    if not items:
-        return []
     done, applied = [], []
     for item in items:
         for p in rows(conn, "SELECT * FROM rule_change_proposals WHERE item_id=? ORDER BY id", (item["id"],)):
@@ -61,6 +90,9 @@ def reset_amendment(conn, actor):
                      (key + suffix, key + suffix, "시연 리허설 기록(초기화)", now_str(), item["id"]))
         renamed.append(key + suffix)
         done.append(f"리허설 기록은 {key + suffix}(종료)로 보관")
+    done += reset_documents(conn, actor)
+    if not done:
+        return []
     from app.services import notify
     notify.seen_all(conn)
     done.append("이전 세법 소식·자동 반영 알림은 본 것으로 처리(다음 [지금 확인]부터 새 소식으로 뜸)")

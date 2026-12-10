@@ -159,7 +159,7 @@
       <div class="rs-why">{% if chg and chg.auto %}<span class="now-tag k-auto">자동 반영으로 추가</span> {% endif %}<span class="now-tag k-{{ t.key }}">{{ t.label }}</span> <b>{{ t.detail }}</b>
         {% for r in d.reasons[1:] %}<span class="small muted"> · {{ r.label }} {{ r.count if r.count }}</span>{% endfor %}</div>
       <div class="nm">{{ d.client_name or d.client_code }} · {{ d.tax_year }}년 <b class="rtype">{{ d.request_type or "연말정산" }}</b> <span class="small muted" style="font-weight:400">/ {{ d.cur_request_no }}</span></div>
-      <div class="hint">{% if chg %}'{{ chg.title }}'{{ '이 자동 반영되어' if chg.auto else ' 반영으로' }} 새 기준으로 다시 봐야 할 항목이 생겼습니다.{% else %}{{ w[0] }}{% endif %}</div>
+      <div class="hint">{% if chg and chg.closed %}마감한 뒤 '{{ chg.title }}' 반영으로 마감 결과가 달라집니다. 덮어쓰지 않고 정정할지 확인하세요.{% elif chg %}'{{ chg.title }}'{{ '이 자동 반영되어' if chg.auto else ' 반영으로' }} 새 기준으로 다시 봐야 할 항목이 생겼습니다.{% else %}{{ w[0] }}{% endif %}</div>
       <div class="sub">{{ d.original_name }} · 문서 #{{ d.id }} · 마지막 작업 {{ p.last_worked[:16] }}{% if p.closed %} · <span class="badge">마감</span>{% endif %}</div>
     </div>
     <div class="rs-mid">
