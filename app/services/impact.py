@@ -146,9 +146,38 @@ def check_closed(conn, document, prev_run, version, changed_rules, actor):
     diff["impact_delta"] = sum(f["impact"] or 0 for f in after) - sum(f["impact"] or 0 for f in before)
     diff["employees"] = len({r.text("emp_no") for r in doc.rows("employees") if r.text("emp_no")})
     changed = bool(diff["added"] or diff["removed"] or diff["changed"])
+    sig = lambda d: tuple(tuple(sorted((x["rule_id"], x["cell"]) for x in d.get(k) or [])) for k in ("added", "removed", "changed"))
+    last = one(conn, "SELECT diff FROM reinspect_results WHERE document_id=? ORDER BY id DESC LIMIT 1", (document["id"],))
+    same = bool(last) and sig(loads(last["diff"], {})) == sig(diff)
+    if changed and same:
+        # 마감 결과와의 차이가 직전과 같다(이번 기준 변경은 이 문서에 새 영향 없음) → 정정 검토를 새로 만들지 않고 기준 버전만 갱신
+        cur = latest_correction(conn, document["id"])
+        if cur:
+            conn.execute("UPDATE issues SET last_version_id=?, cell=? WHERE id=?", (version["id"], version["label"], cur["id"]))
+        return diff, False
     if changed:
         create_correction(conn, document, version, diff, changed_rules, actor)
     return diff, changed
+
+
+def latest_correction(conn, document_id):
+    """열려 있는 정정 검토 중 가장 최근 것(문서마다 하나만 본다)."""
+    return one(conn, "SELECT * FROM issues WHERE document_id=? AND rule_id=? AND status IN (%s) ORDER BY id DESC LIMIT 1"
+               % ",".join("?" * len(issues.UNFINISHED)), (document_id, issues.CORRECTION_RULE, *sorted(issues.UNFINISHED)))
+
+
+def collapse_corrections(conn, document_id, actor="system"):
+    """예전에 기준 버전마다 쌓인 정정 검토를 가장 최근 하나로 합친다(나머지는 '대체됨'으로 닫음)."""
+    keep = latest_correction(conn, document_id)
+    if not keep:
+        return 0
+    old = rows(conn, "SELECT id, status FROM issues WHERE document_id=? AND rule_id=? AND id<>? AND status IN (%s)"
+               % ",".join("?" * len(issues.UNFINISHED)),
+               (document_id, issues.CORRECTION_RULE, keep["id"], *sorted(issues.UNFINISHED)))
+    for r in old:
+        conn.execute("UPDATE issues SET status='resolved', resolved_at=?, resolved_by=? WHERE id=?", (now_str(), actor, r["id"]))
+        issues._event(conn, r["id"], actor, "resolved", r["status"], "resolved", {"by": "superseded", "by_issue": keep["id"]})
+    return len(old)
 
 
 def create_correction(conn, document, version, diff, changed_rules, actor):
@@ -162,6 +191,7 @@ def create_correction(conn, document, version, diff, changed_rules, actor):
     if cur.rowcount != 1:
         return None
     iid = one(conn, "SELECT id FROM issues WHERE document_id=? AND issue_key=?", (document["id"], key))["id"]
+    collapse_corrections(conn, document["id"], actor)
     detail = {"version": version["label"], "rules": changed_rules, "added": len(diff["added"]), "removed": len(diff["removed"]),
               "changed": len(diff["changed"]), "impact_delta": diff["impact_delta"]}
     issues._event(conn, iid, actor, "detected", None, "open", detail)

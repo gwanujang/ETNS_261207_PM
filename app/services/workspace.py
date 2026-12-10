@@ -240,9 +240,8 @@ def correction_preview(conn, document, doc):
     읽기 전용 카드로 돌려준다(문서를 열면 이것부터 보인다). → {title, version, count, employees, items} 또는 None"""
     if not document.get("closed_at"):
         return None
-    corr = one(conn, "SELECT id, last_version_id FROM issues WHERE document_id=? AND rule_id=? AND status IN (%s) "
-                     "ORDER BY id DESC LIMIT 1" % ",".join("?" * len(issues.UNFINISHED)),
-               (document["id"], issues.CORRECTION_RULE, *sorted(issues.UNFINISHED)))
+    impact.collapse_corrections(conn, document["id"])
+    corr = impact.latest_correction(conn, document["id"])
     if not corr or not corr["last_version_id"]:
         return None
     rr = one(conn, "SELECT r.prev_run_id, p.rule_set_version_id AS prev_version FROM reinspect_results r "
@@ -259,23 +258,54 @@ def correction_preview(conn, document, doc):
     diff = reinspect.compare(as_rows(before), as_rows(after))
     kinds = {(d["rule_id"], d["cell"]): "added" for d in diff["added"]}
     kinds.update({(d["rule_id"], d["cell"]): "changed" for d in diff["changed"]})
+    gone = {(d["rule_id"], d["cell"]) for d in diff["removed"]}
     picked = [f for f in after if (f["rule_id"], f["cell"]) in kinds]
-    if not picked:
+    removed = [f for f in before if (f["rule_id"], f["cell"]) in gone]
+    if not picked and not removed:
         return None
-    title = versions.change_title(conn, v)
-    roots = set(versions.changed_rules_between(conn, rr["prev_version"], v["id"]))
-    items = _decorate(conn, document, picked, meta, v["id"], doc.letters)
-    for i, f in zip(items, picked):
-        k = kinds[(f["rule_id"], f["cell"])]
-        old = b.get((f["rule_id"], f["cell"]))
+    cause = rule_causes(conn, rr["prev_version"], v["id"])          # 룰 → 그 룰 값을 마지막으로 바꾼 개정 제목
+    roots = set(cause)
+    items = _decorate(conn, document, picked, meta, v["id"], doc.letters) + \
+        _decorate(conn, document, removed, meta, rr["prev_version"], doc.letters)
+    for i, f in zip(items, picked + removed):
+        key = (f["rule_id"], f["cell"])
+        k = kinds.get(key, "removed")
+        old = b.get(key)
         i["key"] = "rc:" + i["key"]
         i["preview"], i["skipped"], i["accepted"] = True, False, False
         i["issue"] = {"id": None, "status": "preview", "owner": "operator"}
-        i["rule_change"] = {"kind": k, "title": title, "root": f["rule_id"] in roots,
+        i["rule_change"] = {"kind": k, "root": f["rule_id"] in roots, "title": cause.get(f["rule_id"]),
                             "before": explainer.fmt_value(old["suggested"], i["column_key"])
                             if k == "changed" and old and old["suggested"] is not None else None}
-    return {"title": title, "version": v["label"], "count": len(items),
+    # 따라 바뀐 칸(합계·산식)은 같은 행의 원인 칸 개정 제목을 쓴다
+    by_row = {(i["sheet_key"], i["row"]): i["rule_change"]["title"] for i in items if i["rule_change"]["title"]}
+    any_title = next(iter(dict.fromkeys(t for t in cause.values() if t)), versions.change_title(conn, v))
+    for i in items:
+        if not i["rule_change"]["title"]:
+            i["rule_change"]["title"] = by_row.get((i["sheet_key"], i["row"])) or any_title
+    titles = list(dict.fromkeys(i["rule_change"]["title"] for i in items if i["rule_change"]["root"])) or [any_title]
+    return {"title": " · ".join(titles), "version": v["label"], "count": len(items),
             "employees": len({(i["sheet_key"], i["row"]) for i in items}), "items": items}
+
+
+def rule_causes(conn, from_version_id, to_version_id):
+    """두 기준 버전 사이에 값이 달라진 룰 → 그 룰을 마지막으로 바꾼 버전의 개정 제목."""
+    net = set(versions.changed_rules_between(conn, from_version_id, to_version_id))
+    if not net:
+        return {}
+    a, b = versions.get_version(conn, from_version_id), versions.get_version(conn, to_version_id)
+    chain = rows(conn, "SELECT * FROM rule_set_versions WHERE tax_year=? AND activated_at IS NOT NULL "
+                       "AND (activated_at>? OR (activated_at=? AND id>?)) AND (activated_at<? OR (activated_at=? AND id<=?)) "
+                       "ORDER BY activated_at, id",
+                 (b["tax_year"], a["activated_at"] or "", a["activated_at"] or "", a["id"],
+                  b["activated_at"] or "", b["activated_at"] or "", b["id"]))
+    out, prev = {}, a["id"]
+    for v in chain:
+        for r in versions.changed_rules_between(conn, prev, v["id"]):
+            if r in net:
+                out[r] = versions.change_title(conn, v)
+        prev = v["id"]
+    return out
 
 
 def state(conn, document, actor=None):

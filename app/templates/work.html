@@ -326,10 +326,14 @@
       <a href="#" class="fc-loc" data-go>${esc(f.location)}</a>
       ${f.rule_change ? `<div class="fc-rc">${f.rule_change.kind === "added"
         ? `<b>${esc(f.rule_change.title)}</b> 반영으로 새로 생긴 지적 · 이전 기준에서는 맞는 값이었습니다`
+        : f.rule_change.kind === "removed"
+        ? `<b>${esc(f.rule_change.title)}</b> 반영으로 사라지는 지적 · 새 기준에서는 지금 값이 맞습니다`
         : `<b>${esc(f.rule_change.title)}</b> 반영으로 고칠 값이 바뀜 · ${esc(f.rule_change.before)} → ${esc(f.suggested_text || "")}`}</div>` : ""}
       ${f.preview ? "" : issueLine(f)}
       <div class="fc-r">${esc(f.description)}</div>
-      <div class="fc-v"><span class="cur">${esc(f.current_text || "(없음)")}</span> → ${sug ? `<span class="sug">${esc(f.suggested_text)}</span>` : '<span class="muted">확인 후 직접 입력</span>'}</div>
+      <div class="fc-v">${f.rule_change && f.rule_change.kind === "removed"
+        ? `<span class="cur">${esc(f.current_text || "(없음)")}</span> <span class="muted">그대로 두면 됩니다 · 이전 기준의 제안은 ${esc(f.suggested_text || "-")}였습니다</span>`
+        : `<span class="cur">${esc(f.current_text || "(없음)")}</span> → ${sug ? `<span class="sug">${esc(f.suggested_text)}</span>` : '<span class="muted">확인 후 직접 입력</span>'}`}</div>
       ${actions(f, sug)}
       <div class="fc-prev" hidden></div>
       <div class="fc-why" hidden>

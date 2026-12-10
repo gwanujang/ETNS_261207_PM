@@ -188,8 +188,9 @@ def progress(conn, document_id, emp_keys, today):
     - 오류 해결률: 재검수로 해결 확인된 고유 오류 ÷ (발견된 고유 오류 − 예외 승인). 대상이 0건이면 '해당 없음'(None)
     - 최종 처리 완료율: 남은 오류(처리 중·보류·묶임)가 없는 직원 ÷ 대상 직원
     """
-    all_rows = [dict(r) for r in rows(conn, "SELECT status, owner, emp_hash, due_date FROM issues WHERE document_id=?",
-                                      (document_id,))]
+    all_rows = [dict(r) for r in rows(conn, "SELECT status, owner, emp_hash, due_date FROM issues WHERE document_id=? "
+                                            "AND (rule_id<>? OR status IN (%s))" % ",".join("?" * len(UNFINISHED)),
+                                      (document_id, CORRECTION_RULE, *sorted(UNFINISHED)))]
     n = lambda pred: sum(1 for r in all_rows if pred(r))
     st = lambda *ss: (lambda r: r["status"] in ss)
     accepted, resolved = n(st("accepted")), n(st("resolved"))

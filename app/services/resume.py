@@ -29,7 +29,8 @@ def _last_worked(conn, d):
 
 def _review_ids(conn, doc_id, active):
     """변경 기준 재검토 대상 이슈 id."""
-    out = {r["id"] for r in active if r["rule_id"] == issues.CORRECTION_RULE}
+    corr = [r["id"] for r in active if r["rule_id"] == issues.CORRECTION_RULE]
+    out = {max(corr)} if corr else set()
     rr = one(conn, "SELECT diff FROM reinspect_results WHERE document_id=? ORDER BY id DESC LIMIT 1", (doc_id,))
     if rr:
         diff = loads(rr["diff"], {})
