@@ -96,6 +96,8 @@ def run_for_version(conn, version_id, changed_rules, actor="system"):
                      (version_id, d["id"], prev["id"], new["id"], 1 if is_changed else 0, dumps(diff), 1 if is_changed else 0, now_str()))
         if is_changed:
             changed_docs += 1
+            from app.services import workspace
+            workspace.state(conn, d, actor)      # 오류 추적(이슈)을 새 결과에 맞춘다 → 문서를 열기 전에도 급한 순서에 '세법 변경 재검토'로 보인다
             notify.send(conn, "reinspect_diff", f"기준 변경으로 검수 결과가 달라진 문서: {d['original_name']}",
                         f"ESRM {d['esrm_request_no']} · 새 오류 {len(diff['added'])} · 사라진 오류 {len(diff['removed'])} · "
                         f"제안 값 변경 {len(diff['changed'])} · 근거가 사라진 기존 수정 {len(invalid)}",

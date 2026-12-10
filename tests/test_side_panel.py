@@ -28,13 +28,14 @@ def test_value_formatting():
     assert rule_brief.fmt("child_credit_amounts", {"1": 250000}, "원(자녀 수별)") == "1명 25만원"
 
 
-def test_new_auto_applied_opens_panel_once(operator, conn):
-    notify.send(conn, "auto_applied", "기준 자동 반영 - 사후 확인 요청(24시간 내)", "변경안 #9가 자동 반영되었습니다.", link="/proposals/9")
+def test_new_auto_applied_pops_up_until_acknowledged(operator, conn):
+    """들어오자마자 우측 하단 알림으로 보이고, [확인했습니다]를 누르면 다시 뜨지 않는다."""
+    notify.send(conn, "auto_applied", "기준 자동 반영 - 사후 확인 요청(24시간 내)", "변경안이 자동 반영되었습니다.", link="/rulesets/2026")
     conn.commit()
     html = operator.get("/news").get_data(as_text=True)
-    assert 'id="autoNew"' in html and "open('rules')" in html
+    assert 'id="autoNew"' in html and 'id="autoToast"' in html and "바뀐 할 일 보기" in html
     upto = notify.toasts(conn, dict(conn.execute("SELECT * FROM users WHERE username='operator'").fetchone()),
                          kind="auto_applied", pref=notify.AUTO_PREF)["max_id"]
     operator.post("/notifications/dismiss-toasts", data={"_csrf": operator.tok, "upto": str(upto), "kind": "auto_applied"})
     html = operator.get("/news").get_data(as_text=True)
-    assert 'id="autoNew"' not in html and "open('rules')" not in html
+    assert 'id="autoNew"' not in html and 'id="autoToast"' not in html

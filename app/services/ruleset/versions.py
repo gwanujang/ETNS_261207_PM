@@ -157,3 +157,25 @@ def open_blocked(conn):
     done = replaced_blocked_ids(conn)
     return [v for v in rows(conn, "SELECT * FROM rule_set_versions WHERE status='blocked' ORDER BY id DESC")
             if v["id"] not in done and v["origin"] not in ("proposal", "auto_apply")]
+
+
+def change_title(conn, version):
+    """기준 버전 → 사람이 읽는 변경 이름(개정 제목의 ' - ' 뒤). 개정에서 온 게 아니면 버전 이름."""
+    if version["origin"] in ("proposal", "auto_apply") and version["origin_ref"]:
+        r = one(conn, "SELECT i.title FROM rule_change_proposals p JOIN amendment_items i ON i.id=p.item_id WHERE p.id=?",
+                (version["origin_ref"],))
+        if r and r["title"]:
+            return r["title"].split(" - ", 1)[-1].strip()
+    if version["origin"] == "rollback":
+        note = version.get("note") or ""
+        return "반영 취소" if "반영 취소" in note else f"{version['label']}(되돌림)"
+    return f"{version['label']} 기준"
+
+
+def doc_change(conn, document_id):
+    """문서에 가장 최근 영향을 준 기준 변경 → {title, auto, label, at} 또는 None."""
+    r = one(conn, "SELECT r.created_at, v.* FROM reinspect_results r JOIN rule_set_versions v ON v.id=r.rule_set_version_id "
+                  "WHERE r.document_id=? AND r.changed=1 ORDER BY r.id DESC LIMIT 1", (document_id,))
+    if not r:
+        return None
+    return {"title": change_title(conn, r), "auto": r["origin"] == "auto_apply", "label": r["label"], "at": (r["created_at"] or "")[:16]}

@@ -86,8 +86,8 @@ def summarize(conn, d):
 # 문서마다 가장 급한 이유 하나로 순위를 매긴다. 위에 있을수록 급하다(같은 단계면 숫자가 큰 쪽이 먼저).
 URGENCY = [
     ("overdue", "회신 기한 지남", "overdue"),
+    ("review", "세법 변경 재검토", "review"),         # 기준이 바뀌면 이미 낸 결과가 틀릴 수 있어 회신 반영보다 먼저
     ("replied", "회신 도착 · 반영 필요", "replied"),
-    ("review", "세법 변경 재검토", "review"),
     ("admin", "관리자 검토 요청", "admin"),
     ("todo", "미처리 오류", "todo"),
     ("before", "검수 전", None),
@@ -109,7 +109,10 @@ def _reasons(conn, d, p, today, is_admin):
     if replied:
         out.append({"key": "replied", "count": replied, "metric": replied, "detail": f"회신 {replied}건 반영"})
     if p["review"]:
-        out.append({"key": "review", "count": p["review"], "metric": p["review"], "detail": f"재검토 {p['review']}건"})
+        from app.services.ruleset import versions
+        chg = versions.doc_change(conn, d["id"])
+        out.append({"key": "review", "count": p["review"], "metric": p["review"], "change": chg,
+                    "detail": (f"{chg['title']} 반영 · " if chg else "") + f"재검토 {p['review']}건"})
     if is_admin:
         adm = n("admin_review")
         if adm:

@@ -69,6 +69,20 @@
                 "old_new": [{"article": "소득세법 제59조의2 제1항", "old": "(가상) 1명 연 25만원, 2명 연 55만원",
                              "new": "(가상) 1명 연 30만원, 2명 연 65만원",
                              "addenda": "(가상) 부칙: 2026년 1월 1일 이후 발생하는 소득분부터 적용"}],
-                "structured_changes": [{"rule_id": "YE-20", "param_key": "child_credit_amounts", "value": {"1": 300000, "2": 650000}}]}}
+                "structured_changes": [{"rule_id": "YE-20", "param_key": "child_credit_amounts", "value": {"1": 300000, "2": 650000}}]}},
+
+    {"source": "assembly", "source_key": "SAMPLE-2216500", "observed_on": "2026-12-08",
+     "fields": {"bill_no": "SAMPLE-2216500", "law_name": "소득세법", "title": "소득세법 일부개정법률안(가상) - 장애인 추가공제 금액 상향",
+                "summary": "장애인 추가공제 금액 상향(가상): 1명당 연 200만→250만원", "proposed_date": "2026-09-15",
+                "committee_passed_date": "2026-11-20", "plenary_passed_date": "2026-12-02", "articles": ["소득세법 제51조"]}},
+    {"source": "moleg", "source_key": "SAMPLE-LAW-22016", "observed_on": "2026-12-08",
+     "fields": {"bill_no": "SAMPLE-2216500", "promulgation_date": "2026-12-08", "promulgation_no": "샘플 제22016호",
+                "effective_date": "2027-01-01", "tax_year": 2026, "tax_year_preconfirmed": true,
+                "tax_year_basis": "부칙 적용례(적용 귀속연도 명시)",
+                "old_new": [{"article": "소득세법 제51조 제1항 제2호", "old": "(가상) 장애인 1명당 연 200만원",
+                             "new": "(가상) 장애인 1명당 연 250만원",
+                             "addenda": "(가상) 부칙: 2026년 1월 1일 이후 발생하는 소득분부터 적용(적용 귀속연도 명시)"}],
+                "structured_changes": [{"rule_id": "YE-17", "param_key": "additional_amounts",
+                                        "value": {"senior": 1000000, "disabled": 2500000, "woman": 500000, "single_parent": 1000000}}]}}
   ]
 }

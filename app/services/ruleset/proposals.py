@@ -103,9 +103,13 @@ def _auto_apply(conn, pid):
     conn.execute("UPDATE rule_change_proposals SET diff=? WHERE id=?", (dumps(diff), pid))
     result = approve(conn, pid, "system(자동 반영)", origin="auto_apply")
     if result.get("status") == "applied":
-        notify.send(conn, "auto_applied", "기준 자동 반영 - 사후 확인 요청(24시간 내)",
-                    f"변경안 #{pid}가 구조화 원천 값으로 자동 반영되었습니다. 내용을 확인하세요.", link=f"/proposals/{pid}",
-                    target_role="all")
+        item = one(conn, "SELECT title, summary FROM amendment_items WHERE id=?", (p["item_id"],)) if p["item_id"] else None
+        title = (item["title"] if item else f"변경안 #{pid}").split(" - ", 1)[-1]
+        rs = result.get("reinspect") or {}
+        what = (item and item["summary"]) or "구조화 원천 값으로 반영"
+        notify.send(conn, "auto_applied", f"자동 반영: {title}",
+                    f"{what} · 영향 문서 {rs.get('changed_documents', 0)}건 다시 검사 · 확정된 법령이라 자동 반영했습니다. "
+                    f"반영이 맞지 않으면 취소할 수 있습니다.", link=f"/proposals/{pid}", target_role="all", item_id=p["item_id"])
 
 
 def create_verification(conn, tax_year, entries, actor, note=None):
@@ -193,6 +197,71 @@ def approve(conn, pid, actor, origin="proposal"):
     conn.execute("UPDATE rule_change_proposals SET status=? WHERE id=?",
                  ("applied" if result["status"] == "applied" else "blocked", pid))
     return result
+
+
+def restore_values(proposal_rows):
+    """반영된 변경안들 → {귀속연도: {(룰, 파라미터): 반영 전 값}}(가장 먼저 반영된 변경안의 '현재 값')."""
+    out = {}
+    for p in sorted(proposal_rows, key=lambda r: r["id"]):
+        if p["status"] != "applied" or not p["result_version_id"]:
+            continue
+        for d in loads(p["diff"], []):
+            if d.get("include"):
+                out.setdefault(p["tax_year"], {}).setdefault((d["rule_id"], d["param_key"]), d["current"])
+    return out
+
+
+def revert_values(conn, tax_year, values, actor, note):
+    """활성 기준에서 values와 다른 값만 되돌린 새 버전을 만들어 반영(이전에 승인된 값으로 돌아가므로 회귀 차이는 의도된 변경).
+    → finalize 결과, 되돌릴 값이 없으면 None"""
+    from app.services.ruleset import regression
+    active = versions.active_version(conn, tax_year)
+    params, _, _ = versions.load_snapshot(conn, active["id"])
+    changes = [{"rule_id": r, "param_key": k, "value": v} for (r, k), v in values.items() if params.get(r, {}).get(k) != v]
+    if not changes:
+        return None
+    vid, _ = versions.create_version(conn, tax_year, "rollback", active["id"], changes, approved_by=actor, note=note,
+                                     origin_ref=active["id"])
+    res = applier.finalize(conn, vid, [c["case_key"] for c in regression.cases_for(conn, tax_year)], actor, method="rollback")
+    if res["status"] != "applied":
+        raise ProposalError("되돌리기가 회귀 테스트에서 막혔습니다(기준 형식 오류).")
+    return res
+
+
+def can_undo(conn, p):
+    """반영된 변경안의 값이 아직 활성 기준에 남아 있으면 반영 취소 가능."""
+    if p["status"] != "applied" or not p["result_version_id"]:
+        return False
+    active = versions.active_version(conn, p["tax_year"])
+    if not active:
+        return False
+    params, _, _ = versions.load_snapshot(conn, active["id"])
+    diff = p.get("diff_obj") if p.get("diff_obj") is not None else loads(p["diff"], [])
+    return any(d.get("include") and params.get(d["rule_id"], {}).get(d["param_key"]) == d["proposed"] for d in diff)
+
+
+def undo(conn, pid, actor, reason):
+    """반영 취소: 이 변경안이 바꾼 값을 반영 전 값으로 되돌린 새 기준 버전(회귀 테스트·영향 문서 재검수 포함).
+    변경안은 '반려'로 기록하고, 개정 항목은 '기준 확인 필요'에 다시 올린다."""
+    reason = (reason or "").strip()
+    if not reason:
+        raise ProposalError("반영을 취소하는 사유를 적어 주세요(감사 로그에 남습니다).")
+    p = get(conn, pid)
+    if not p or not can_undo(conn, p):
+        raise ProposalError("취소할 수 있는 반영이 아닙니다(이미 되돌렸거나 다른 기준으로 바뀌었습니다).")
+    values = {(d["rule_id"], d["param_key"]): d["current"] for d in p["diff_obj"] if d.get("include")}
+    res = revert_values(conn, p["tax_year"], values, actor, f"변경안 #{pid} 반영 취소: {reason}")
+    conn.execute("UPDATE rule_change_proposals SET status='rejected', reviewed_by=?, reviewed_at=?, note=? WHERE id=?",
+                 (actor, now_str(), f"반영 취소: {reason}", pid))
+    if p["item_id"]:
+        conn.execute("UPDATE amendment_items SET hold_reason=?, updated_at=? WHERE id=?",
+                     (f"반영 취소됨({actor}): {reason}", now_str(), p["item_id"]))
+    title = (p["item"]["title"] if p["item"] else f"변경안 #{pid}").split(" - ", 1)[-1]
+    audit.log(conn, actor, "PROPOSAL_UNDO", "proposal", pid, {"reason": reason, "version_id": res["version_id"] if res else None})
+    notify.send(conn, "rule_applied", f"반영 취소: {title}",
+                f"{actor}님이 반영을 취소했습니다. 사유: {reason} · 반영 전 기준으로 돌아갔고 영향 문서를 다시 검사했습니다.",
+                link=f"/proposals/{pid}", target_role="all")
+    return res
 
 
 def reject(conn, pid, actor, note=""):

@@ -58,6 +58,21 @@
   <span>할 일{% if todo.count %} <b class="cnt{{ ' hot' if todo.urgent }}">{{ todo.count }}</b>{% endif %}</span>
   {% if has_news %}<i class="dot" title="새 소식"></i>{% endif %}
 </button>
+{% if auto_new['items'] %}
+<div class="auto-toast" id="autoToast" role="alert" aria-live="assertive">
+  <div class="at-h">⚖ 확정된 법령이 자동 반영되었습니다 <button type="button" class="x" data-at-close aria-label="닫기">✕</button></div>
+  <div class="at-b">
+    {% for n in auto_new['items'] %}
+    <div class="at-it"><b>{{ n.title.replace('자동 반영: ', '') }}</b><p>{{ n.body }}</p></div>
+    <div class="at-act">
+      <a class="btn small primary" href="{{ url_for('work.start') }}#resume-title" data-at-todo>바뀐 할 일 보기 →</a>
+      <a class="btn small" href="{{ n.link }}">변경 내용{{ ' · 반영 취소' if can_decide }}</a>
+    </div>
+    {% endfor %}
+    <button type="button" class="linkish small" data-at-ok>확인했습니다(다시 띄우지 않기)</button>
+  </div>
+</div>
+{% endif %}
 <aside class="todo-drawer side-panel" id="sidePanel" aria-label="세법 기준과 할 일">
   <div class="row"><div class="sp-tabs" role="tablist">
       <button type="button" role="tab" data-tab="rules">⚖ 기준</button><button type="button" role="tab" data-tab="todo">할 일 {{ todo.count or '' }}</button></div>
@@ -167,7 +182,19 @@
     if (!panel.querySelector('.sp-news')) btn.querySelector('.dot')?.remove();
   }));
   tab(first);
-  {% if auto_new['items'] %}open('rules');   // 새로 자동 반영된 기준이 있을 때만 한 번 펼친다([확인]을 누르면 다시 펼치지 않음){% endif %}
+  // 들어오자마자: 새로 자동 반영된 기준은 우측 하단 알림으로(확인 전까지 화면마다 다시 뜬다)
+  const at = document.getElementById('autoToast');
+  if (at) {
+    const seen = () => { const fd = new FormData(); fd.append('_csrf', '{{ csrf_token() }}'); fd.append('upto', '{{ auto_new['max_id'] }}'); fd.append('kind', 'auto_applied');
+      fetch('{{ url_for("main.notifications_dismiss_toasts") }}', {method: 'POST', body: fd}); };
+    at.querySelector('[data-at-close]').addEventListener('click', () => at.remove());
+    at.querySelector('[data-at-ok]').addEventListener('click', () => { seen(); at.remove(); });
+    const flash = () => { const rows = document.querySelectorAll('.rs-row.rs-auto'); rows.forEach(r => r.classList.add('flash'));
+      (rows[0] || document.getElementById('resume-title'))?.scrollIntoView({behavior: 'smooth', block: 'center'}); };
+    at.querySelectorAll('[data-at-todo]').forEach(a => a.addEventListener('click', e => {
+      if (document.getElementById('resume-title')) { e.preventDefault(); at.remove(); flash(); } }));
+  }
+  if (location.hash === '#resume-title') setTimeout(() => document.querySelectorAll('.rs-row.rs-auto').forEach(r => r.classList.add('flash')), 300);
 })();
 </script>
 {% endif %}

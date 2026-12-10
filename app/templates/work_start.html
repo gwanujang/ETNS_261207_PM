@@ -149,16 +149,17 @@
               'before': ('엑셀을 넣고 검사를 시작하세요.', '열기')} %}
 <section class="resume" aria-labelledby="resume-title">
   <div class="resume-head"><h2 id="resume-title">{{ title or "지금 할 일 · 급한 순서" }} {% if total %}<span class="now-n">{{ total }}</span>{% endif %}</h2>
-    <span class="small muted" title="기한 지난 요청 → 회신 반영 → 세법 변경 재검토 → 관리자 검토 → 남은 오류 많은 문서 → 검수 전">{% if not title %}<b>1번</b>부터 처리하세요 · {% endif %}기한 지남 › 회신 반영 › 세법 재검토 › 남은 오류</span>
+    <span class="small muted" title="기한 지난 요청 → 세법 변경 재검토 → 회신 반영 → 관리자 검토 → 남은 오류 많은 문서 → 검수 전">{% if not title %}<b>1번</b>부터 처리하세요 · {% endif %}기한 지남 › 세법 재검토 › 회신 반영 › 남은 오류</span>
     <span class="spacer"></span><a href="{{ url_for('work.my_documents') }}" class="small">내 문서 전체 보기 →</a></div>
   {% for d in items %}{% set p = d.p %}{% set t = d.top %}{% set w = WHY.get(t.key, ('', '열기')) %}
-  <a class="rs-row lv-{{ t.key }}{{ ' first' if loop.first }}" href="{{ d.link }}" aria-label="우선순위 {{ d.rank }}위, {{ t.label }} {{ t.detail }}. {{ d.client_name or d.client_code }} {{ d.tax_year }}년 {{ d.request_type or "연말정산" }}, 문서 {{ d.id }}번{% if p.pct is not none %}, 진행률 {{ p.pct }}%{% endif %}. {{ w[1] }}">
+  {% set chg = t.change if t.key == 'review' else none %}
+  <a class="rs-row lv-{{ t.key }}{{ ' first' if loop.first }}{{ ' rs-auto' if chg and chg.auto }}" href="{{ d.link }}" aria-label="우선순위 {{ d.rank }}위, {{ t.label }} {{ t.detail }}. {{ d.client_name or d.client_code }} {{ d.tax_year }}년 {{ d.request_type or "연말정산" }}, 문서 {{ d.id }}번{% if p.pct is not none %}, 진행률 {{ p.pct }}%{% endif %}. {{ w[1] }}">
     <span class="rs-rank" aria-hidden="true">{{ d.rank }}</span>
     <div>
-      <div class="rs-why"><span class="now-tag k-{{ t.key }}">{{ t.label }}</span> <b>{{ t.detail }}</b>
+      <div class="rs-why">{% if chg and chg.auto %}<span class="now-tag k-auto">자동 반영으로 추가</span> {% endif %}<span class="now-tag k-{{ t.key }}">{{ t.label }}</span> <b>{{ t.detail }}</b>
         {% for r in d.reasons[1:] %}<span class="small muted"> · {{ r.label }} {{ r.count if r.count }}</span>{% endfor %}</div>
       <div class="nm">{{ d.client_name or d.client_code }} · {{ d.tax_year }}년 <b class="rtype">{{ d.request_type or "연말정산" }}</b> <span class="small muted" style="font-weight:400">/ {{ d.cur_request_no }}</span></div>
-      <div class="hint">{{ w[0] }}</div>
+      <div class="hint">{% if chg %}'{{ chg.title }}'{{ '이 자동 반영되어' if chg.auto else ' 반영으로' }} 새 기준으로 다시 봐야 할 항목이 생겼습니다.{% else %}{{ w[0] }}{% endif %}</div>
       <div class="sub">{{ d.original_name }} · 문서 #{{ d.id }} · 마지막 작업 {{ p.last_worked[:16] }}{% if p.closed %} · <span class="badge">마감</span>{% endif %}</div>
     </div>
     <div class="rs-mid">
@@ -193,7 +194,8 @@
   <p class="muted" style="margin:0">엑셀을 올리거나 화면에서 입력하면, 오른쪽에 틀린 곳·이유·고칠 값이 바로 나옵니다. 기준은 뒤에서 최신 상태로 유지됩니다.</p>
 </div>
 
-{% set news = (auto_new['items'] or []) + (law_toasts['items'] or []) %}
+{% set auto_items = auto_new['items'] or [] %}{% set auto_ids = auto_items|map(attribute='item_id')|select|list %}
+{% set news = auto_items + ((law_toasts['items'] or [])|rejectattr('item_id', 'in', auto_ids)|list) %}
 {% if news %}
 <div class="whats-new" role="status">
   <span class="wn-dot" aria-hidden="true"></span><b>지난번 이후 바뀐 것 {{ news|length }}건</b>

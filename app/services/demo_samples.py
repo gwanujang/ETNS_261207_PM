@@ -3,6 +3,7 @@
 고객사·귀속연도에 문서가 이미 있으면 그 단계는 건너뛴다(중복 문서를 만들지 않음). 업무 기준일(sample_clock)은 바꾸지 않고,
 기록 시각만 가상 시각으로 남긴다. 관리 > 시연 샘플 화면과 scripts/load_demo_samples.py 가 함께 쓴다.
 
+  가나상사 2026 검수   → 시연 파일(장애인·자녀 공제 대상 포함) 업로드 · 검사 → 기준이 바뀌면 다시 볼 항목이 생기는 문서
   자차식품 2026 검수   → 고객사(또는 임직원) 확인 요청 · 회신 도착(반영 전)
   사아유통 2026 검수   → 변경 전 기준으로 검사 · 예외 승인 · 마감 → 소득요건 기준 변경으로 정정 검토 대상
   가나상사 2025 경정   → 2025 기준으로 검사, 일부 수정
@@ -21,6 +22,7 @@ from config.settings import SAMPLE_XLSX_DIR, SEED_DIR
 
 OPERATOR, OPERATOR2, ADMIN = "담당자", "담당자2", "관리자"
 NEW_REQUESTS = ("SR-2026-000110", "SR-2026-000111")
+DEMO_C001 = SAMPLE_XLSX_DIR / "ESRM요청별" / "SR-2026-000101_가나상사_2026_검수.xlsx"
 ASSIGN = {"operator": "C005", "operator2": "C006"}
 
 
@@ -63,6 +65,8 @@ def plan(conn):
         u = one(conn, "SELECT id FROM users WHERE username=?", (user,))
         if u and not one(conn, "SELECT 1 FROM user_clients WHERE user_id=? AND client_code=?", (u["id"], client)):
             steps.append(("assign", user, client))
+    if not has_doc(conn, "C001", 2026):
+        steps.append(("c001_2026", "가나상사 2026 검수: 시연 파일 업로드 · 검사(장애인·자녀 공제 대상 포함)", None))
     if not has_doc(conn, "C005", 2026):
         steps.append(("c005", "자차식품 2026 검수: 업로드 · 고객사 확인 요청 · 회신 도착", None))
     if not has_doc(conn, "C004", 2026):
@@ -105,6 +109,15 @@ def _apply(conn, steps, log):
                          (u["id"], b, "system(샘플)", dbm.now_str()))
         commit(conn)
     kinds = {k for k, _a, _b in steps}
+
+    if "c001_2026" in kinds:
+        at("2026-12-08 09:20")
+        f = DEMO_C001
+        doc = documents.save_upload(conn, f.name, f.read_bytes(), "SR-2026-000101", 2026, OPERATOR)
+        engine.run_inspection(conn, doc["id"], OPERATOR)
+        workspace.state(conn, doc, OPERATOR)
+        commit(conn)
+        log.append(f"가나상사 2026: 문서 #{doc['id']}")
 
     if "c005" in kinds:
         at("2026-12-09 10:30")

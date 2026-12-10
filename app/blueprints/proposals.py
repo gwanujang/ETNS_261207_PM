@@ -48,7 +48,7 @@ def detail(pid):
     if not p:
         abort(404)
     version = versions.get_version(conn, p["result_version_id"]) if p["result_version_id"] else None
-    return render_template("proposal_detail.html", p=p, version=version)
+    return render_template("proposal_detail.html", p=p, version=version, can_undo=proposals.can_undo(conn, p))
 
 
 @bp.route("/<int:pid>/save", methods=["POST"])
@@ -80,6 +80,22 @@ def save(pid):
             return redirect(url_for("proposals.detail", pid=pid))
         conn.commit()
         flash("저장했습니다.", "ok")
+    except proposals.ProposalError as e:
+        conn.rollback()
+        flash(str(e), "error")
+    return redirect(url_for("proposals.detail", pid=pid))
+
+
+@bp.route("/<int:pid>/undo", methods=["POST"])
+@decide_required
+def undo(pid):
+    """반영 취소(사유 필수): 반영 전 값으로 새 기준 버전 + 영향 문서 재검수."""
+    conn = get_db()
+    try:
+        res = proposals.undo(conn, pid, actor(), request.form.get("reason", ""))
+        conn.commit()
+        rs = (res or {}).get("reinspect") or {}
+        flash(f"반영을 취소했습니다. 반영 전 기준으로 돌아갔고 영향 문서 {rs.get('documents', 0)}건을 다시 검사했습니다.", "ok")
     except proposals.ProposalError as e:
         conn.rollback()
         flash(str(e), "error")

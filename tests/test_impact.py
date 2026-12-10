@@ -164,6 +164,6 @@ def test_blocked_notice_goes_away_when_proposal_is_settled(admin, operator, conn
     assert any("회귀 테스트 실패" in x["title"] for x in todo.build(conn, op)["urgent"])   # 담당자에게도 보임
     proposals.reject(conn, p["id"], "담당자", "다시 시작")
     conn.commit()
-    assert not any("변경안" in s["title"] or "반영" in s["title"] for s in admin_home.standards(conn))
+    assert not any("자녀" in s["title"] and ("변경안" in s["title"] or "반영" in s["title"]) for s in admin_home.standards(conn))
     assert not any("회귀 테스트 실패" in x["title"] for x in todo.build(conn, op)["urgent"])
     assert "지난번 이후 바뀐 것" in operator.get("/work").data.decode()       # 수집된 새 소식은 첫 화면 맨 위에

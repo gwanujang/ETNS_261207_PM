@@ -189,6 +189,51 @@ def _import_old_skips(conn, document, run, findings):
                          (document["id"], finding_key(f), "v2.0 리포트에서 이관", now_str()))
 
 
+def rule_change(conn, document, items):
+    """이 문서가 기준이 바뀐 뒤 다시 검사됐으면, 새 기준 때문에 새로 생기거나 제안 값이 바뀐 지적에 표시를 붙인다.
+    직전 기준으로 한 마지막 검사(P)와 새 기준으로 한 첫 검사(L)를 룰·칸 단위로 비교한다. → 요약 dict 또는 None"""
+    runs = rows(conn, "SELECT * FROM inspection_runs WHERE document_id=? AND status='done' ORDER BY id DESC", (document["id"],))
+    if len(runs) < 2:
+        return None
+    cur_v = runs[0]["rule_set_version_id"]
+    first_new = None
+    prev = None
+    for r in runs:
+        if r["rule_set_version_id"] == cur_v:
+            first_new = r
+        else:
+            prev = r
+            break
+    if prev is None or first_new is None:
+        return None
+    from app.services import reinspect
+    before = {(f["rule_id"], f["cell"]): f for f in engine.run_findings(conn, prev["id"])}
+    diff = reinspect.compare(engine.run_findings(conn, prev["id"]), engine.run_findings(conn, first_new["id"]))
+    kinds = {(d["rule_id"], d["cell"]): "added" for d in diff["added"]}
+    kinds.update({(d["rule_id"], d["cell"]): "changed" for d in diff["changed"]})
+    if not kinds:
+        return None
+    v = versions.get_version(conn, cur_v)
+    title = versions.change_title(conn, v)
+    marked = []
+    for i in items:
+        k = kinds.get((i["rule_id"], i["cell"]))
+        if not k:
+            continue
+        b = before.get((i["rule_id"], i["cell"]))
+        i["rule_change"] = {"kind": k, "title": title,
+                            "before": explainer.fmt_value(loads(b["suggested_value"], b["suggested_value"]), i["column_key"])
+                            if k == "changed" and b and b["suggested_value"] is not None else None}
+        marked.append(i)
+    open_marked = [i for i in marked if not i["skipped"] and not i["accepted"] and i["issue"]["status"] not in ("resolved",)]
+    if not marked:
+        return None
+    return {"title": title, "version": v["label"], "count": len(open_marked), "total": len(marked),
+            "employees": len({(i["sheet_key"], i["row"]) for i in open_marked}),
+            "impact_delta": impact._impact_sum(conn, first_new["id"]) - impact._impact_sum(conn, prev["id"]),
+            "at": (first_new["finished_at"] or first_new["started_at"] or "")[:16]}
+
+
 def state(conn, document, actor=None):
     """작업 화면 전체 상태(JSON 직렬화 가능). 이슈(오류 추적)도 여기서 검사 결과와 맞춘다."""
     from app.services import resume
@@ -205,6 +250,7 @@ def state(conn, document, actor=None):
         i["request"] = reqs.get(i["issue"]["id"])
         i["evidence"] = followup.evidence_for(i["rule_id"]) if i["issue"]["owner"] == "employee" else []
         i["accepted"] = i["issue"]["status"] == "accepted"
+    change = rule_change(conn, document, items)
     open_items = [i for i in items if not i["skipped"] and not i["accepted"]]
     s1 = sum(1 for i in open_items if i["stage"] == 1)
     s2 = sum(1 for i in open_items if i["stage"] == 2)
@@ -221,6 +267,7 @@ def state(conn, document, actor=None):
         "corrections": impact.corrections(conn, document["id"]),
         "version": {"id": version["id"], "label": version["label"], "is_latest": not newer_versions(conn, document, version)},
         "notice": len(newer_versions(conn, document, version)),
+        "rule_change": change,
         "fix_mode": settings_service.get(conn, "fix_mode"),
         "sheets": sheet_payload(doc),
         "findings": items,
@@ -240,8 +287,9 @@ def state(conn, document, actor=None):
 def newer_versions(conn, document, version):
     """고정 버전 이후 활성화된 같은 귀속연도 기준 버전들(= 이 문서에 영향 주는 기준 변경)."""
     return rows(conn, "SELECT id, label, activated_at FROM rule_set_versions WHERE tax_year=? AND activated_at IS NOT NULL "
-                      "AND status IN ('active','superseded') AND id<>? AND activated_at>=? ORDER BY activated_at",
-                (document["tax_year"], version["id"], version["activated_at"] or ""))
+                      "AND status IN ('active','superseded') AND id<>? AND (activated_at>? OR (activated_at=? AND id>?)) "
+                      "ORDER BY activated_at, id",
+                (document["tax_year"], version["id"], version["activated_at"] or "", version["activated_at"] or "", version["id"]))
 
 
 def validate_row(conn, tax_year, sheet_key, values, row_no=None, document=None):

@@ -71,7 +71,7 @@ def _merge(conn, e):
         args.append(f"{f['status']} ({f.get('status_date') or e['observed_on']})")
     if f.get("tax_year") and f.get("tax_year_preconfirmed"):
         sets += ["tax_year=?", "tax_year_confirmed_by=?", "tax_year_confirmed_at=?"]
-        args += [int(f["tax_year"]), "원천 자료(샘플 이력)", f.get("promulgation_date", e["observed_on"]) + " 00:00:00"]
+        args += [int(f["tax_year"]), f.get("tax_year_basis") or "원천 자료(샘플 이력)", f.get("promulgation_date", e["observed_on"]) + " 00:00:00"]
     if f.get("articles"):
         arts = sorted(set(loads(it["articles"], []) + f["articles"]))
         sets.append("articles=?")

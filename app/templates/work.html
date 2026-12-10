@@ -34,6 +34,8 @@
   ⚠️ 이 문서에 영향 주는 기준 변경 <b id="noticeN">0</b>건 · <button class="btn small primary" id="recheckBtn" type="button">다시 검사</button>
 </div>
 
+<div class="wk-rc" id="rcBox" hidden></div>
+
 <div class="wk-closed" id="closedBox" hidden></div>
 <div class="wk-closed corr" id="corrBox" hidden></div>
 
@@ -136,7 +138,7 @@
   const OPEN = s => s === "open" || s === "in_review";
   const UNFINISHED = s => !["resolved", "accepted"].includes(s);
   const FILTERS = {
-    review: {label: "변경 기준 재검토", pred: i => (ST.review_ids || []).includes(i.id)},
+    review: {label: "기준 변경으로 확인", pred: i => (ST.review_ids || []).includes(i.id)},
     todo: {label: "미처리 전체", withSkipped: true, pred: i => UNFINISHED(i.status)},   // 보류(건너뜀)도 미처리로 센다(첫 화면과 같은 수)
     operator: {label: "담당자 처리", pred: i => (i.owner === "operator" || i.owner === "system") && OPEN(i.status)},
     employee_todo: {label: "임직원 요청 필요", pred: i => i.owner === "employee" && OPEN(i.status)},
@@ -282,6 +284,13 @@
     $("revLabel").textContent = ST.document.revision ? `수정본 ${ST.document.revision}판 · 원본 보존` : "원본 그대로";
     $("autoToggle").checked = ST.fix_mode === "auto";
     $("notice").hidden = !ST.notice || !!ST.document.closed_at; $("noticeN").textContent = ST.notice;
+    const rc = ST.rule_change;
+    $("rcBox").hidden = !rc || !rc.count || !!ST.document.closed_at;
+    if (rc && rc.count) {
+      $("rcBox").innerHTML = `<span class="rc-ic" aria-hidden="true">⚖</span><div class="rc-t"><b>기준 변경으로 다시 확인할 직원 ${rc.employees}명 · ${rc.count}개 칸</b>
+        <span><b>${esc(rc.title)}</b> 반영(${esc(rc.version)}) 후 이 문서를 자동으로 다시 검사했습니다. 이전 기준에서는 맞던 값입니다.</span></div>
+        <button type="button" class="btn small primary" data-filter="review">이것만 보기</button>`;
+    }
     const c = ST.document.closed_at;
     $("closeBtn").textContent = c ? (CAN_DECIDE ? "마감 해제" : "마감됨") : "마감";
     $("closeBtn").disabled = !!c && !CAN_DECIDE;
@@ -308,10 +317,13 @@
     const sug = f.suggested !== null && f.suggested !== undefined;
     const url = f.source_url && /^https?:\/\//.test(f.source_url) ? f.source_url : null;
     return `<div class="fcard ${f.severity} ${f.key === selKey ? "sel" : ""}" data-key="${esc(f.key)}">
-      <div class="fc-h"><span class="sev ${f.severity}">${f.severity === "error" ? "오류" : "확인 필요"}</span><b>${esc(f.title)}</b>
+      <div class="fc-h"><span class="sev ${f.severity}">${f.severity === "error" ? "오류" : "확인 필요"}</span>${f.rule_change ? '<span class="badge rc">기준 변경</span>' : ""}<b>${esc(f.title)}</b>
         ${f.reference_only ? '<span class="badge sample">참고용(기준값 검증 전)</span>' : ""}
         ${f.eligibility ? '<span class="badge" title="공제 요건 판단은 자동 수정하지 않습니다">공제 요건</span>' : ""}</div>
       <a href="#" class="fc-loc" data-go>${esc(f.location)}</a>
+      ${f.rule_change ? `<div class="fc-rc">${f.rule_change.kind === "added"
+        ? `<b>${esc(f.rule_change.title)}</b> 반영으로 새로 생긴 지적 · 이전 기준에서는 맞는 값이었습니다`
+        : `<b>${esc(f.rule_change.title)}</b> 반영으로 고칠 값이 바뀜 · ${esc(f.rule_change.before)} → ${esc(f.suggested_text || "")}`}</div>` : ""}
       ${issueLine(f)}
       <div class="fc-r">${esc(f.description)}</div>
       <div class="fc-v"><span class="cur">${esc(f.current_text || "(없음)")}</span> → ${sug ? `<span class="sug">${esc(f.suggested_text)}</span>` : '<span class="muted">확인 후 직접 입력</span>'}</div>
@@ -430,7 +442,7 @@
     document.querySelectorAll(".stg").forEach(b => b.classList.toggle("on", !FILTER && +b.dataset.stage === stage));
     renderProgress();
     renderTabs();
-    const list = visible().sort((a, b) => sheetOrder(a.sheet_key) - sheetOrder(b.sheet_key) || a.row - b.row ||
+    const list = visible().sort((a, b) => (!!b.rule_change - !!a.rule_change) || sheetOrder(a.sheet_key) - sheetOrder(b.sheet_key) || a.row - b.row ||
       (a.severity === b.severity ? 0 : a.severity === "error" ? -1 : 1));
     $("panelTitle").textContent = FILTER ? `필터 · ${FILTERS[FILTER].label}` : (stage === 1 ? "① " : "② ") + LABELS[String(stage)];
     $("panelSub").textContent = list.length ? `남은 항목 ${list.length}건` : "";
@@ -538,6 +550,11 @@
     syncFilterUrl();
     renderFindings();
   });
+  $("rcBox").addEventListener("click", e => {
+    if (!e.target.closest("[data-filter]")) return;
+    FILTER = "review"; syncFilterUrl(); renderFindings();
+    $("cards").scrollIntoView({behavior: "smooth", block: "start"});
+  });
   $("autoToggle").addEventListener("change", e => mutate("/fix-mode", {mode: e.target.checked ? "auto" : "confirm"},
     r => e.target.checked ? `자동 수정 켬 · ${(r.auto_changes || []).length}건 자동 수정` : "자동 수정 끔(확인 후 수정)"));
   $("recheckBtn").addEventListener("click", () => mutate("/recheck", {}, "최신 기준으로 다시 검사했습니다"));
@@ -593,6 +610,7 @@
     ST = s;
     const c = counts();
     if (!c[1] && c[2]) stage = 2;
+    if (ST.rule_change && ST.rule_change.count && (ST.review_ids || []).length) FILTER = "review";
     const wantFilter = new URLSearchParams(location.search).get("filter");
     if (wantFilter && FILTERS[wantFilter] &&
         ST.findings.some(f => (!f.skipped || FILTERS[wantFilter].withSkipped) && f.issue && FILTERS[wantFilter].pred(f.issue, f))) FILTER = wantFilter;
