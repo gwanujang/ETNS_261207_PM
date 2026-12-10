@@ -149,7 +149,9 @@
     admin: {label: "관리자 검토", pred: i => i.status === "admin_review" || (i.owner === "admin" && OPEN(i.status))},
     overdue: {label: "기한 지남", pred: (i, f) => i.status === "waiting" && f.request && f.request.due_date && f.request.due_date < ST.today},
   };
+  const PREVIEW = () => (ST && ST.correction_preview && ST.correction_preview.items) || [];
   function visible() {
+    if (FILTER === "review" && PREVIEW().length) return PREVIEW();
     if (FILTER) return ST.findings.filter(f => (!f.skipped || FILTERS[FILTER].withSkipped) && f.issue && FILTERS[FILTER].pred(f.issue, f));
     return ST.findings.filter(f => f.stage === stage && !f.skipped);
   }
@@ -157,13 +159,13 @@
   function renderProgress() {
     const p = ST.progress; if (!p) return;
     const q = p.queues;
-    const nf = k => ST.findings.filter(f => (!f.skipped || FILTERS[k].withSkipped) && f.issue && FILTERS[k].pred(f.issue, f)).length;
+    const nf = k => k === "review" && PREVIEW().length ? PREVIEW().length : ST.findings.filter(f => (!f.skipped || FILTERS[k].withSkipped) && f.issue && FILTERS[k].pred(f.issue, f)).length;
     const chip = (k, n) => `<button type="button" class="qchip ${FILTER === k ? "on" : ""} ${k === "overdue" && n ? "late" : ""}" data-filter="${k}" ${n ? "" : "disabled"}>${esc(FILTERS[k].label)} <b>${n}</b></button>`;
     $("prog").innerHTML = `
       <div class="pm" title="검수한 직원 ÷ 대상 직원. 문서를 열 때마다 전체를 다시 검사합니다."><span>검수 진행</span><b>${rate(p.inspect_rate)}</b><i>${p.inspected}/${p.employees}명</i></div>
       <div class="pm" title="재검수로 해결이 확인된 고유 오류 ÷ (발견된 고유 오류 − 예외 승인). 같은 오류는 한 번만 셉니다."><span>오류 해결률</span><b>${rate(p.resolve_rate)}</b><i>해결 ${p.resolved} / ${p.found - p.accepted}건${p.accepted ? ` · 예외 승인 ${p.accepted}건 별도` : ""}</i></div>
       <div class="pm" title="남은 오류(처리 중·보류·앞 단계에 묶임)가 없는 직원 ÷ 대상 직원"><span>처리 완료 직원</span><b>${rate(p.done_rate)}</b><i>${p.done_employees}/${p.employees}명${p.doc_level_left ? ` · 직원 무관 ${p.doc_level_left}건` : ""}</i></div>
-      <div class="qchips">${(ST.review_ids || []).length ? chip("review", nf("review")) : ""}${chip("todo", nf("todo"))}${["operator", "employee_todo", "employee_wait", "client_todo", "client_wait", "replied", "admin", "overdue"].map(k => chip(k, q[k])).join("")}
+      <div class="qchips">${(ST.review_ids || []).length || PREVIEW().length ? chip("review", nf("review")) : ""}${chip("todo", nf("todo"))}${["operator", "employee_todo", "employee_wait", "client_todo", "client_wait", "replied", "admin", "overdue"].map(k => chip(k, q[k])).join("")}
         ${q.chained ? `<span class="qchip info" title="앞 칸을 고쳐 잠시 사라진 세액 사슬 오류입니다. 같은 행의 남은 오류를 고치면 다시 확인합니다.">앞 단계에 묶임 <b>${q.chained}</b></span>` : ""}
         ${FILTER ? '<button type="button" class="qchip clear" data-filter="">필터 해제 ✕</button>' : ""}</div>`;
   }
@@ -305,7 +307,8 @@
     $("corrBox").innerHTML = open.map(x => {
       const d = x.detail || {};
       const acts = CAN_DECIDE ? ` <button class="btn small" data-corr-ok="${x.id}" data-st="${x.status}">정정 불필요(예외 처리)</button> <button class="btn small primary" data-corr-rerun="1">마감 해제 후 새 기준으로 재검수</button>` : "";
-      return `<div>⚠️ <b>정정 검토 대상</b> · ${esc(d.version || x.cell)} 반영으로 마감 결과가 달라집니다: 새 오류 ${d.added || 0} · 사라진 오류 ${d.removed || 0} · 제안 값 변경 ${d.changed || 0} · 영향 금액 ${(d.impact_delta || 0).toLocaleString()}원(참고용) · <span class="badge info">${esc(x.status_label)}</span>${acts}</div>`;
+      const pv = ST.correction_preview;
+      return `<div>⚠️ <b>정정 검토 대상</b> · ${pv ? `<b>${esc(pv.title)}</b> 반영(${esc(pv.version)})으로 마감 결과가 달라집니다: 직원 ${pv.employees}명 · ${pv.count}개 칸` : `${esc(d.version || x.cell)} 반영으로 마감 결과가 달라집니다: 새 오류 ${d.added || 0} · 사라진 오류 ${d.removed || 0} · 제안 값 변경 ${d.changed || 0}`} · <span class="badge info">${esc(x.status_label)}</span>${pv ? ` <button class="btn small" data-filter="review">바뀌는 칸 보기</button>` : ""}${acts}</div>`;
     }).join("");
   }
   function counts() {
@@ -324,7 +327,7 @@
       ${f.rule_change ? `<div class="fc-rc">${f.rule_change.kind === "added"
         ? `<b>${esc(f.rule_change.title)}</b> 반영으로 새로 생긴 지적 · 이전 기준에서는 맞는 값이었습니다`
         : `<b>${esc(f.rule_change.title)}</b> 반영으로 고칠 값이 바뀜 · ${esc(f.rule_change.before)} → ${esc(f.suggested_text || "")}`}</div>` : ""}
-      ${issueLine(f)}
+      ${f.preview ? "" : issueLine(f)}
       <div class="fc-r">${esc(f.description)}</div>
       <div class="fc-v"><span class="cur">${esc(f.current_text || "(없음)")}</span> → ${sug ? `<span class="sug">${esc(f.suggested_text)}</span>` : '<span class="muted">확인 후 직접 입력</span>'}</div>
       ${actions(f, sug)}
@@ -339,6 +342,8 @@
   // 처리 주체·상태에 따라 다른 버튼(유형 A 담당자 수정 · B 임직원 보완 · C 고객사 확인 · D 관리자 판단)
   function B(act, label, cls) { return `<button type="button" class="btn small ${cls || ""}" data-act="${act}">${label}</button>`; }
   function actions(f, sug) {
+    if (f.preview)
+      return `<div class="fc-note">🔒 마감 문서라 값은 그대로입니다 · 새 기준을 적용하면 이렇게 바뀝니다. 고치려면 위 <b>[마감 해제 후 새 기준으로 재검수]</b>를 누르세요.</div><div class="fc-b">${B("why", "근거 보기")}</div>`;
     const i = f.issue || {}, r = f.request, admin = CAN_DECIDE;
     const why = B("why", "근거 보기"), skip = B("skip", "건너뛰기");
     const fix = sug ? B("fix", "수정할까요?", "primary") : B("go", "칸으로 이동");
@@ -442,7 +447,8 @@
     document.querySelectorAll(".stg").forEach(b => b.classList.toggle("on", !FILTER && +b.dataset.stage === stage));
     renderProgress();
     renderTabs();
-    const list = visible().sort((a, b) => (!!b.rule_change - !!a.rule_change) || sheetOrder(a.sheet_key) - sheetOrder(b.sheet_key) || a.row - b.row ||
+    const rcRank = f => f.rule_change ? (f.rule_change.root ? 2 : 1) : 0;   // 바뀐 기준이 직접 걸린 칸 → 그 때문에 따라 바뀐 칸 → 나머지
+    const list = visible().sort((a, b) => (rcRank(b) - rcRank(a)) || sheetOrder(a.sheet_key) - sheetOrder(b.sheet_key) || a.row - b.row ||
       (a.severity === b.severity ? 0 : a.severity === "error" ? -1 : 1));
     $("panelTitle").textContent = FILTER ? `필터 · ${FILTERS[FILTER].label}` : (stage === 1 ? "① " : "② ") + LABELS[String(stage)];
     $("panelSub").textContent = list.length ? `남은 항목 ${list.length}건` : "";
@@ -460,7 +466,7 @@
   }
 
   // ── 카드 ↔ 칸 이동 ────────────────────────────────
-  function find(key) { return ST.findings.find(f => f.key === key); }
+  function find(key) { return ST.findings.find(f => f.key === key) || PREVIEW().find(f => f.key === key); }
   function goTo(f) {
     const t = active === f.sheet_key ? tables[active] : showSheet(f.sheet_key);
     const hi = () => {
@@ -505,6 +511,7 @@
     if (e.target.closest("[data-owner]")) return;
     const b = e.target.closest("[data-act]");
     const act = b && b.dataset.act, iid = f.issue && f.issue.id, r = f.request;
+    if (f.preview && act && act !== "why") return;
     const st = (to, note, msg) => mutate(`/issues/${iid}/status`, {status: to, note: note}, msg);
     if (act === "fix") return mutate("/fix", {key: f.key}, "수정했습니다 · 재검수 결과가 반영됩니다");
     if (act === "skip") return mutate("/skip", {key: f.key}, "건너뛰었습니다");
@@ -579,6 +586,7 @@
   });
   $("corrBox").addEventListener("click", async e => {
     if (e.target.closest("[data-corr-rerun]")) return reopen(true);
+    if (e.target.closest("[data-filter]")) { FILTER = "review"; syncFilterUrl(); renderFindings(); return; }
     const b = e.target.closest("[data-corr-ok]"); if (!b) return;
     const why = await askNote("정정 불필요로 확인", "새 기준을 적용해도 이미 마감한 결과를 고칠 필요가 없는 이유를 적어 주세요.", true);
     if (!why) return;
@@ -610,7 +618,7 @@
     ST = s;
     const c = counts();
     if (!c[1] && c[2]) stage = 2;
-    if (ST.rule_change && ST.rule_change.count && (ST.review_ids || []).length) FILTER = "review";
+    if ((ST.rule_change && ST.rule_change.count && (ST.review_ids || []).length) || PREVIEW().length) FILTER = "review";
     const wantFilter = new URLSearchParams(location.search).get("filter");
     if (wantFilter && FILTERS[wantFilter] &&
         ST.findings.some(f => (!f.skipped || FILTERS[wantFilter].withSkipped) && f.issue && FILTERS[wantFilter].pred(f.issue, f))) FILTER = wantFilter;

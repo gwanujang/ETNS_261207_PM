@@ -73,3 +73,13 @@ def test_demo_flow(admin, operator, conn):
     print("자녀 반영 후", st["rule_change"])
     assert st["rule_change"] and "자녀" in st["rule_change"]["title"] and st["rule_change"]["employees"] == 3
     assert any(f["rule_id"] == "YE-20" and f.get("rule_change") for f in st["findings"])
+
+    # ③ 마감 문서(사아유통): 결과는 그대로, 문서를 열면 새 기준으로 바뀌는 칸만 읽기 전용으로 먼저 보인다
+    closed = conn.execute("SELECT * FROM documents WHERE client_code='C004' AND tax_year=2026").fetchone()
+    assert closed["closed_at"]
+    cs = workspace.state(conn, dict(closed), "담당자")
+    conn.commit()
+    pv = cs["correction_preview"]
+    assert pv and "자녀" in pv["title"] and pv["count"] == len(pv["items"]) > 0
+    assert all(i["preview"] and i["rule_change"] for i in pv["items"])
+    assert not any(i.get("rule_change") for i in cs["findings"])      # 예전 카드는 기준 변경으로 표시하지 않는다
